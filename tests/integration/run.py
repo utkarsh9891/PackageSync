@@ -94,9 +94,19 @@ def configure(**settings):
                   include_files=["*.sublime-settings"], folder_backup_path=FOLDER,
                   zip_backup_path=ARCHIVE, list_backup_path=LIST)
     values.update(settings)
+    # A unique value, to know for sure that these settings are in use
+    values["test_marker"] = time.time_ns() // 1000 % 10 ** 9
+    active = ('result = sublime.load_settings("PackageSync.sublime-settings").get("test_marker") == %d'
+              % values["test_marker"])
+
     write(user("PackageSync"), json.dumps(values))
-    key = "preserve_packages"
-    wait(lambda: run('result = sublime.load_settings("PackageSync.sublime-settings").get(%r)' % key) == values[key], 10)
+    if not wait(lambda: run(active), 10):
+        print("note  Sublime Text has not noticed the changed settings file, using its API instead", flush=True)
+        run('s = sublime.load_settings("PackageSync.sublime-settings")\n'
+            'for key, value in %r.items():\n    s.set(key, value)\n'
+            'sublime.save_settings("PackageSync.sublime-settings")' % (values,))
+        if not wait(lambda: run(active), 5):
+            raise RuntimeError("The settings are not in use")
     time.sleep(1)
 
 
