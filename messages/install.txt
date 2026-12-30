@@ -1,18 +1,57 @@
-    ____                __                          _____                    
-   / __ \ ____ _ _____ / /__ ____ _ ____ _ ___     / ___/ __  __ ____   _____
-  / /_/ // __ `// ___// //_// __ `// __ `// _ \    \__ \ / / / // __ \ / ___/
- / ____// /_/ // /__ / ,<  / /_/ // /_/ //  __/   ___/ // /_/ // / / // /__  
-/_/     \__,_/ \___//_/|_| \__,_/ \__, / \___/   /____/ \__, //_/ /_/ \___/  
-                                 /____/                /____/                
+ ___         _                 ___
+| _ \__ _ __| |____ _ __ _ ___/ __|_  _ _ _  __
+|  _/ _` / _| / / _` / _` / -_)__ \ || | ' \/ _|
+|_| \__,_\__|_\_\__,_\__, \___|___/\_, |_||_\__|
+                     |___/         |__/
 
-Store off-line backup of your packages & restore them on the same or any other machine.
+Your Sublime Text packages & settings, the same on all your machines.
 
-Do note that PackageSync only syncs your packages list and your user settings.
-But the actual installation of missing/new packages requires a working internet connection.
+Thank you for installing PackageSync! Nothing is synced or backed up until
+you choose to. Open the command palette (Ctrl+Shift+P, or Cmd+Shift+P on a
+Mac) & type "PackageSync" to see all commands.
 
-For details of the package & it's usage, please visit 
-     ==========================================
-     https://github.com/utkarsh9891/PackageSync
-     ==========================================
 
-Thank you!
+KEEP YOUR MACHINES IN SYNC
+
+  1. Run "PackageSync: Sync Online - Define Online Sync Folder".
+  2. Choose a folder which is synced by Dropbox, Google Drive, OneDrive
+     or a similar application.
+  3. On your other machines, wait until that folder has been downloaded.
+     Then run the same command & choose the same folder.
+
+  From then on, changes are synced within seconds. A machine which joins gets
+  the synced settings, and the packages of both are combined.
+
+  Please note: a package which you remove on one machine is uninstalled on
+  the others too.
+
+
+MAKE A BACKUP
+
+  Run "PackageSync: Backup/Restore - Backup Packages To Zip (Recommended)".
+  It is saved on your desktop, unless you enter another path. Your last 3
+  backups before it are kept as well.
+
+  To bring it back, here or on a new machine, run
+  "PackageSync: Backup/Restore - Restore Packages From Zip (Recommended)".
+  Package Control then downloads the packages which are missing.
+
+
+WHAT IS INCLUDED
+
+  + Your settings: preferences, key bindings, snippets, build systems & the
+    settings of your packages.
+  + The list of packages which you have installed with Package Control.
+  - Not included: packages which you have added by hand.
+
+  Some packages store passwords or tokens in their settings. These are copied
+  as well, so keep your backups & sync folder private.
+
+
+MORE
+
+  Settings:  run "Preferences: PackageSync Settings"
+  Guide:     https://utkarsh9891.github.io/PackageSync/
+  Help:      https://github.com/utkarsh9891/PackageSync/issues
+
+PackageSync is a side project. Ideas, bug reports & contributions are welcome!

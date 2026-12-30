@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1 (2026-12-30)
+
+- The message shown after installing PackageSync now explains how to get started.
+- The documentation describes what is included, all commands for online sync and
+  what happens if the sync folder is empty or missing.
+
 ## 3.0.0 (2026-12-30)
 
 Sublime Text 2 is no longer supported. PackageSync has not worked there since
