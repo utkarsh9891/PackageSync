@@ -91,7 +91,7 @@ def installed_packages():
 
 def configure(**settings):
     values = dict(prompt_for_location=False, debug=True, preserve_packages=True, online_sync_interval=1,
-                  include_files=["*.sublime-settings"], folder_backup_path=FOLDER,
+                  include_files=["*.sublime-settings"], ignore_files=[], folder_backup_path=FOLDER,
                   zip_backup_path=ARCHIVE, list_backup_path=LIST)
     values.update(settings)
     # A unique value, to know for sure that these settings are in use
