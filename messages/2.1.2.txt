@@ -1,0 +1,14 @@
+=============
+Release 2.1.2
+=============
+
+Fixes for restoring backups, mainly on Sublime Text 4:
+
+- Restoring works again for settings files with trailing commas or comments,
+  which is how Sublime Text itself writes them.
+- Missing packages are installed again after a restore on Sublime Text 4.
+- A damaged backup is now rejected before any of your settings are changed.
+- "Restore Installed Packages List Only" now respects "preserve_packages". By
+  default, it adds to your installed packages instead of replacing them.
+
+For usage, please visit https://github.com/utkarsh9891/PackageSync

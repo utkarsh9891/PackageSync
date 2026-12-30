@@ -98,7 +98,8 @@ By default, all directories created by other packages are included. Only the dir
 + __preserve_packages *[boolean, true by default]*__  
 Decides if the existing packages are to be preserved while restoring from a backup.  
 If set as false, existing packages & their settings are removed during restore operation. Only the packages included in the backup are restored.  
-If set as true, PackageSync keeps the existing packages intact. Packages not included in the backup therefore remain unharmed even after restore operation. However, user-settings are overwritten if the backup contains user-settings for the same package.
+If set as true, PackageSync keeps the existing packages intact. Packages not included in the backup therefore remain unharmed even after restore operation. However, user-settings are overwritten if the backup contains user-settings for the same package.  
+This also applies when restoring only the package list.
 
 + __online_sync_enabled *[boolean, false by default]*__  
 Toggle to determine if online syncing is enabled or not.  

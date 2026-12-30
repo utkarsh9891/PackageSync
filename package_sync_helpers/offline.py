@@ -3,7 +3,6 @@ import sublime
 import os
 import fnmatch
 import shutil
-import json
 
 try:
     from . import tools
@@ -46,52 +45,52 @@ def create_temp_backup():
 
 
 def restore_from_temp():
-    try:
-        if tools.get_psync_settings()["preserve_packages"] == False:
-            # Delete all existing user settings & restore from temp backup
-            shutil.rmtree(tools.user_settings_folder, True)
-            shutil.copytree(
+    """
+    Restore the user settings from the temp restore folder.
+
+    Errors are passed on to the caller, so that it does not carry on as if the
+    restore had worked.
+    """
+    package_control_file = os.path.join(
+        tools.temp_restore_folder, "Package Control.sublime-settings")
+    preserve_packages = tools.get_psync_settings()["preserve_packages"] != False
+
+    # Read the package list first, so that nothing has been changed yet if the
+    # backup turns out to be unusable
+    new_installed_packages = None
+    if os.path.isfile(package_control_file):
+        new_installed_packages = tools.get_installed_packages_list(
+            package_control_file)
+
+    if not preserve_packages:
+        # Delete all existing user settings & restore from temp backup
+        shutil.rmtree(tools.user_settings_folder, True)
+        shutil.copytree(
+            tools.temp_restore_folder, tools.user_settings_folder)
+
+    else:
+        for src_root, dirs, files in os.walk(tools.temp_restore_folder):
+            dst_root = src_root.replace(
                 tools.temp_restore_folder, tools.user_settings_folder)
 
-        else:
-            for src_root, dirs, files in os.walk(tools.temp_restore_folder):
-                dst_root = src_root.replace(
-                    tools.temp_restore_folder, tools.user_settings_folder)
+            if not os.path.exists(dst_root):
+                os.mkdir(dst_root)
 
-                if not os.path.exists(dst_root):
-                    os.mkdir(dst_root)
+            for file in files:
+                src_file = os.path.join(src_root, file)
+                dst_file = os.path.join(dst_root, file)
 
-                for file in files:
-                    src_file = os.path.join(src_root, file)
-                    dst_file = os.path.join(dst_root, file)
+                # Merged below, instead of being overwritten
+                if src_file == package_control_file:
+                    continue
 
-                    if file == "Package Control.sublime-settings":
-                        new_installed_packages = []
+                if os.path.exists(dst_file):
+                    os.remove(dst_file)
+                shutil.move(src_file, dst_root)
 
-                        with open(src_file, "r") as f:
-                            new_installed_packages = json.load(
-                                f)["installed_packages"]
-
-                        package_control_settings = sublime.load_settings(
-                            "Package Control.sublime-settings")
-                        current_installed_packages = package_control_settings.get(
-                            "installed_packages")
-                        for package_name in new_installed_packages:
-                            if package_name not in current_installed_packages:
-                                current_installed_packages.append(package_name)
-                        package_control_settings.set(
-                            "installed_packages", current_installed_packages)
-                        sublime.save_settings(
-                            "Package Control.sublime-settings")
-
-                    else:
-                        if os.path.exists(dst_file):
-                            os.remove(dst_file)
-                        shutil.move(src_file, dst_root)
-
-    except Exception as e:
-        tools.log("PackageSync: Error while restoring from backup.", force=True)
-        tools.log("PackageSync: Error message: %s" % str(e), force=True)
+    if new_installed_packages is not None:
+        tools.restore_installed_packages_list(
+            new_installed_packages, preserve_packages)
 
 
 def backup_with_prompt_on_done(path):
@@ -112,7 +111,7 @@ def backup_with_prompt_on_done(path):
 
             if confirm_override == sublime.DIALOG_YES:
                 prompt_parameters["operation_to_perform"](path)
-            elif sublime.version()[0] == "3" and confirm_override == sublime.DIALOG_NO:
+            elif confirm_override == sublime.DIALOG_NO:
                 prompt_parameters["initial_text"] = path
                 prompt_for_location()
             else:

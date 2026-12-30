@@ -136,14 +136,9 @@ class PsyncLocalRestoreListCommand(sublime_plugin.WindowCommand):
             try:
                 tools.log("PackageSync: Restoring package list from %s" %
                       backup_path)
-                with open(backup_path, "r") as f:
-                    _installed_packages = json.load(f)["installed_packages"]
-
-                    _package_control_settings = sublime.load_settings(
-                        "Package Control.sublime-settings")
-                    _package_control_settings.set(
-                        "installed_packages", _installed_packages)
-                    sublime.save_settings("Package Control.sublime-settings")
+                tools.restore_installed_packages_list(
+                    tools.get_installed_packages_list(backup_path),
+                    tools.get_psync_settings()["preserve_packages"] != False)
 
                 tools.install_new_packages()
 
@@ -277,14 +272,17 @@ class PsyncLocalRestoreFolderCommand(sublime_plugin.WindowCommand):
                 # Copy to temp restore folder & restore as per the preserve
                 # setting
                 shutil.copytree(backup_path, tools.temp_restore_folder)
-                offline.restore_from_temp()
-
-                # Restore PackageSync user settings if they were backed up
-                if os.path.exists(packagesync_settings_backup) and not os.path.exists(packagesync_settings_original):
-                    shutil.copy2(
-                        packagesync_settings_backup, packagesync_settings_original)
-                    tools.log("PackageSync: PackageSync.sublime-settings restored from %s" %
-                          packagesync_settings_backup, force=True)
+                try:
+                    offline.restore_from_temp()
+                finally:
+                    # Restore PackageSync user settings if they were backed up,
+                    # even if the restore operation has failed
+                    if os.path.exists(packagesync_settings_backup) and not os.path.exists(packagesync_settings_original) \
+                            and os.path.isdir(tools.user_settings_folder):
+                        shutil.copy2(
+                            packagesync_settings_backup, packagesync_settings_original)
+                        tools.log("PackageSync: PackageSync.sublime-settings restored from %s" %
+                              packagesync_settings_backup, force=True)
 
                 tools.install_new_packages()
 
@@ -447,14 +445,17 @@ class PsyncLocalRestoreZipCommand(sublime_plugin.WindowCommand):
                 z.extractall(tools.temp_restore_folder)
                 z.close()
 
-                offline.restore_from_temp()
-
-                # Restore PackageSync user settings if they were backed up
-                if os.path.exists(packagesync_settings_backup) and not os.path.exists(packagesync_settings_original):
-                    shutil.copy2(
-                        packagesync_settings_backup, packagesync_settings_original)
-                    tools.log("PackageSync: PackageSync.sublime-settings restored from %s" %
-                          packagesync_settings_backup, force=True)
+                try:
+                    offline.restore_from_temp()
+                finally:
+                    # Restore PackageSync user settings if they were backed up,
+                    # even if the restore operation has failed
+                    if os.path.exists(packagesync_settings_backup) and not os.path.exists(packagesync_settings_original) \
+                            and os.path.isdir(tools.user_settings_folder):
+                        shutil.copy2(
+                            packagesync_settings_backup, packagesync_settings_original)
+                        tools.log("PackageSync: PackageSync.sublime-settings restored from %s" %
+                              packagesync_settings_backup, force=True)
 
                 tools.install_new_packages()
 
