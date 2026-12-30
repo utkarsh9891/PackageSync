@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {% seo %}
+  <style>
+    :root {
+      --bg: #ffffff; --soft: #f6f7f9; --line: #e3e5ea; --text: #1f2328; --muted: #5b626d; --accent: #4f46e5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #14161a; --soft: #1d2026; --line: #30343c; --text: #e4e6ea; --muted: #a0a7b3; --accent: #a5b4fc;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 5rem; }
+    body {
+      margin: 0; background: var(--bg); color: var(--text); overflow-wrap: break-word;
+      font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    a { color: var(--accent); text-underline-offset: 3px; }
+    a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+    header { position: sticky; top: 0; z-index: 1; background: var(--bg); border-bottom: 1px solid var(--line); }
+    header div { max-width: 1100px; margin: auto; padding: .8rem 1.5rem; display: flex; gap: 1.5rem; align-items: center; }
+    header a { color: var(--muted); text-decoration: none; }
+    header a:hover { color: var(--accent); }
+    header a:first-child { margin-right: auto; color: var(--text); font-weight: 650; }
+
+    .page { max-width: 1100px; margin: auto; padding: 2.5rem 1.5rem 4rem; }
+    main { min-width: 0; max-width: 780px; }
+    nav { display: none; }
+    @media (min-width: 960px) {
+      .page.with-contents { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 4rem; }
+      .with-contents nav { display: block; position: sticky; top: 6rem; align-self: start; font-size: .92rem; }
+      nav a { display: block; padding: .25rem 0 .25rem .9rem; border-left: 2px solid var(--line); color: var(--muted); text-decoration: none; }
+      nav a.sub { padding-left: 1.9rem; }
+      nav a:hover { color: var(--accent); border-color: var(--accent); }
+    }
+
+    h1, h2, h3 { line-height: 1.25; letter-spacing: -.01em; }
+    h1 { margin: 0 0 1rem; font-size: 2.4rem; }
+    h1 + p { font-size: 1.15rem; color: var(--muted); }
+    h2 { margin: 3rem 0 1rem; padding-top: 1.5rem; border-top: 1px solid var(--line); font-size: 1.55rem; }
+    h3 { margin: 2rem 0 .75rem; font-size: 1.2rem; }
+    li { margin: .35rem 0; }
+    code, kbd { font: .87em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: .1em .35em; }
+    kbd { border-bottom-width: 2px; }
+    pre { overflow-x: auto; padding: 1rem; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; }
+    pre code { padding: 0; border: 0; background: none; }
+    blockquote { margin: 1.5rem 0; padding: .9rem 1.2rem; background: var(--soft); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
+    blockquote p { margin: 0; }
+    table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1.25rem 0; font-size: .95rem; }
+    th, td { padding: .6rem .9rem .6rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; }
+    td { min-width: 6rem; overflow-wrap: normal; }
+    footer { border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+    footer p { max-width: 1100px; margin: auto; padding: 1.5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <a href="{{ '/' | relative_url }}">{{ site.title }}</a>
+      <a href="{{ '/CHANGELOG.html' | relative_url }}">Changelog</a>
+      <a href="{{ site.github.repository_url }}">GitHub</a>
+    </div>
+  </header>
+  <div class="page">
+    <nav aria-label="Contents"></nav>
+    <main>
+      {{ content }}
+    </main>
+  </div>
+  <footer><p>Open source under the <a href="{{ site.github.repository_url }}/blob/master/LICENSE.md">MIT license</a>.</p></footer>
+  <script>
+    // The contents are made from the headings, so that they always match the README
+    (function () {
+      var headings = document.querySelectorAll("main h2[id], main h3[id]");
+      if (headings.length < 3) return;
+      var nav = document.querySelector("nav");
+      headings.forEach(function (heading) {
+        var link = document.createElement("a");
+        link.href = "#" + heading.id;
+        link.textContent = heading.textContent;
+        if (heading.tagName === "H3") link.className = "sub";
+        nav.appendChild(link);
+      });
+      document.querySelector(".page").classList.add("with-contents");
+    })();
+  </script>
+</body>
+</html>
