@@ -32,18 +32,23 @@ jobs:
         include:
           - build: 3211
             package_control: 3
+            update_from: 2.1.1
             url: https://download.sublimetext.com/Sublime%20Text%20Build%203211%20x64.zip
           - build: 3211
             package_control: 4
+            update_from: 2.2.0
             url: https://download.sublimetext.com/Sublime%20Text%20Build%203211%20x64.zip
           - build: 4200
             package_control: 3
+            update_from: 2.1.1
             url: https://download.sublimetext.com/sublime_text_build_4200_x64.zip
           - build: 4200
             package_control: 4
+            update_from: 2.2.0
             url: https://download.sublimetext.com/sublime_text_build_4200_x64.zip
           - build: 4215
             package_control: 4
+            update_from: 2.2.0
             url: https://download.sublimetext.com/sublime_text_build_4215_x64.zip
     runs-on: windows-latest
     timeout-minutes: 15
@@ -67,6 +72,6 @@ jobs:
             python -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2])" "$RUNNER_TEMP/pc3" "$RUNNER_TEMP/pc/package_control-3.4.1"
             mv "$RUNNER_TEMP/pc3.zip" "$RUNNER_TEMP/pc.sublime-package"
           fi
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/release.zip" https://github.com/utkarsh9891/PackageSync/archive/refs/tags/2.1.1.zip
-      - name: Test in Sublime Text, after an update from 2.1.1
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/release.zip" https://github.com/utkarsh9891/PackageSync/archive/refs/tags/${{ matrix.update_from }}.zip
+      - name: Test in Sublime Text, after an update from ${{ matrix.update_from }}
         run: python tests/integration/run.py "$RUNNER_TEMP/st" "$RUNNER_TEMP/pc.sublime-package" "$RUNNER_TEMP/release.zip"

@@ -148,7 +148,7 @@ def update_packagesync():
     # Everything has to be the new version, including the helper modules
     check("update takes effect without a restart", run(
         'm = sys.modules.get("PackageSync.PackageSync")\n'
-        'result = bool(m) and hasattr(m.tools, "notify_error") and hasattr(m.online, "merge_package_lists")'),
+        'result = bool(m) and hasattr(m, "backup") and hasattr(m.sync, "Sync")'),
         console()[-900:])
 
 
@@ -177,7 +177,7 @@ def set_up():
 
 
 LOADED = ('m = sys.modules.get("PackageSync.PackageSync")\n'
-          'result = bool(m and hasattr(m.tools, "user_settings_folder") and sublime.active_window())')
+          'result = bool(m and hasattr(m, "sync_queue") and sublime.active_window())')
 
 
 def start(loaded=LOADED):
@@ -225,6 +225,18 @@ def test_backups():
     window("psync_local_restore_zip")
     check("restoring its own zip works", wait(lambda: os.path.exists(user("Extra")), 10), console()[-600:])
     time.sleep(2)
+
+
+def test_settings_window():
+    run('sublime.active_window().run_command("edit_settings", {"base_file": '
+        '"${packages}/PackageSync/PackageSync.sublime-settings", "default": "{\\n\\t$0\\n}\\n"})')
+    names = 'result = [[v.file_name() or v.name() for v in w.views()] for w in sublime.windows()]'
+    check("settings open side by side", wait(lambda: any(
+        len([n for n in views if n and "PackageSync.sublime-settings" in n]) == 2 for views in run(names)), 10), run(names))
+    run('for w in sublime.windows():\n'
+        '    if any("PackageSync.sublime-settings" in (v.file_name() or "") for v in w.views()):\n'
+        '        w.run_command("close_window")')
+    time.sleep(1)
 
 
 def test_damaged_backup():
@@ -288,8 +300,7 @@ def test_online_sync():
     write(user("Extra"), '{"mine": 1}')
     # Without this file, installing packages would add noise
     configure(online_sync_folder=REMOTE, online_sync_enabled=True, ignore_files=["Package Control*"])
-    run("sys.modules['PackageSync.PackageSync'].tools.start_watcher("
-        "sys.modules['PackageSync.PackageSync'].tools.get_psync_settings())")
+    run("m = sys.modules['PackageSync.PackageSync']\nm.watcher.start(m.settings.get_psync_settings())")
     sync = 'sublime.run_command("psync_online_sync", {"mode": ["pull", "push"]})'
     run(sync)
     remote = os.path.join(REMOTE, "Extra.sublime-settings")
@@ -385,6 +396,7 @@ def main():
         'result = "Package Control.package_control.package_cleanup" in sys.modules')
     print("Sublime Text %s, Python %s" % tuple(run("result = (sublime.version(), sys.version.split()[0])")), flush=True)
     try:
+        test_settings_window()
         test_backups()
         test_damaged_backup()
         test_restore("zip", True, "INI")
