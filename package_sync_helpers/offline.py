@@ -3,7 +3,7 @@ import sublime
 import os
 import fnmatch
 import shutil
-import json
+import unicodedata
 
 try:
     from . import tools
@@ -14,84 +14,111 @@ prompt_parameters = {}
 
 
 def create_temp_backup():
+    """
+    Copy the user settings which are to be backed up to the temp backup folder.
+
+    Errors are passed on to the caller, so that an incomplete copy never
+    replaces an existing backup.
+    """
     psync_settings = tools.get_psync_settings()
 
-    try:
-        if os.path.exists(tools.temp_backup_folder):
-            shutil.rmtree(tools.temp_backup_folder, True)
+    if os.path.exists(tools.temp_backup_folder):
+        shutil.rmtree(tools.temp_backup_folder, True)
 
-        shutil.copytree(tools.user_settings_folder, tools.temp_backup_folder)
+    shutil.copytree(
+        tools.user_settings_folder, tools.temp_backup_folder, ignore_dangling_symlinks=True)
 
-        for root, dirs, files in os.walk(tools.temp_backup_folder):
-            for dir in dirs:
-                if dir in psync_settings["ignore_dirs"]:
-                    shutil.rmtree(os.path.join(root, dir), True)
+    for root, dirs, files in os.walk(tools.temp_backup_folder):
+        for dir in dirs:
+            if dir in psync_settings["ignore_dirs"]:
+                shutil.rmtree(os.path.join(root, dir), True)
 
-            for file in files:
-                absolute_path = os.path.join(root, file)
-                relative_path = os.path.relpath(
-                    absolute_path, tools.temp_backup_folder)
+        for file in files:
+            absolute_path = os.path.join(root, file)
+            relative_path = os.path.relpath(
+                absolute_path, tools.temp_backup_folder)
 
-                include_matches = [
-                    fnmatch.fnmatch(relative_path, p) for p in psync_settings["include_files"]]
-                ignore_matches = [
-                    fnmatch.fnmatch(relative_path, p) for p in psync_settings["ignore_files"]]
+            include_matches = [
+                fnmatch.fnmatch(relative_path, p) for p in psync_settings["include_files"]]
+            ignore_matches = [
+                fnmatch.fnmatch(relative_path, p) for p in psync_settings["ignore_files"]]
 
-                if any(ignore_matches) or not any(include_matches):
-                    os.remove(absolute_path)
+            if any(ignore_matches) or not any(include_matches):
+                os.remove(absolute_path)
 
-    except Exception as e:
-        tools.log("PackageSync: Error while creating temp backup.", force=True)
-        tools.log("PackageSync: Error message: %s" % str(e), force=True)
+
+def comparable_path(path):
+    # The same file may be spelled differently in the backup and on disk, if
+    # the file system ignores case (Windows, OSX)
+    return unicodedata.normalize("NFC", path).lower()
 
 
 def restore_from_temp():
-    try:
-        if tools.get_psync_settings()["preserve_packages"] == False:
-            # Delete all existing user settings & restore from temp backup
-            shutil.rmtree(tools.user_settings_folder, True)
-            shutil.copytree(
-                tools.temp_restore_folder, tools.user_settings_folder)
+    """
+    Restore the user settings from the temp restore folder.
 
-        else:
-            for src_root, dirs, files in os.walk(tools.temp_restore_folder):
-                dst_root = src_root.replace(
-                    tools.temp_restore_folder, tools.user_settings_folder)
+    Errors are passed on to the caller, so that it does not carry on as if the
+    restore had worked.
+    """
+    package_control_file = os.path.join(
+        tools.temp_restore_folder, "Package Control.sublime-settings")
+    preserve_packages = tools.get_psync_settings()["preserve_packages"] != False
 
-                if not os.path.exists(dst_root):
-                    os.mkdir(dst_root)
+    # Read the package list first, so that nothing has been changed yet if the
+    # backup turns out to be unusable
+    new_installed_packages = None
+    if os.path.isfile(package_control_file):
+        new_installed_packages = tools.get_installed_packages_list(
+            package_control_file)
 
-                for file in files:
-                    src_file = os.path.join(src_root, file)
-                    dst_file = os.path.join(dst_root, file)
+    previous_preferences = tools.read_user_preferences()
 
-                    if file == "Package Control.sublime-settings":
-                        new_installed_packages = []
+    restored_paths = set()
+    for src_root, dirs, files in os.walk(tools.temp_restore_folder):
+        dst_root = src_root.replace(
+            tools.temp_restore_folder, tools.user_settings_folder)
+        restored_paths.add(comparable_path(dst_root))
 
-                        with open(src_file, "r") as f:
-                            new_installed_packages = json.load(
-                                f)["installed_packages"]
+        if not os.path.isdir(dst_root):
+            tools.remove_path(dst_root)
+            os.mkdir(dst_root)
 
-                        package_control_settings = sublime.load_settings(
-                            "Package Control.sublime-settings")
-                        current_installed_packages = package_control_settings.get(
-                            "installed_packages")
-                        for package_name in new_installed_packages:
-                            if package_name not in current_installed_packages:
-                                current_installed_packages.append(package_name)
-                        package_control_settings.set(
-                            "installed_packages", current_installed_packages)
-                        sublime.save_settings(
-                            "Package Control.sublime-settings")
+        for file in files:
+            src_file = os.path.join(src_root, file)
+            dst_file = os.path.join(dst_root, file)
+            restored_paths.add(comparable_path(dst_file))
 
-                    else:
-                        if os.path.exists(dst_file):
-                            os.remove(dst_file)
-                        shutil.move(src_file, dst_root)
+            # Merged below, instead of being overwritten
+            if preserve_packages and src_file == package_control_file:
+                continue
 
-    except Exception as e:
-        tools.log("PackageSync: Error while restoring from backup.", force=True)
-        tools.log("PackageSync: Error message: %s" % str(e), force=True)
+            if os.path.isdir(dst_file):
+                tools.remove_path(dst_file)
+            tools.replace_file(src_file, dst_file)
+
+    if not preserve_packages:
+        # Delete the user settings which are not part of the backup. Only done
+        # once everything has been restored, so that a failure can not leave the
+        # user without any settings.
+        for root, dirs, files in os.walk(tools.user_settings_folder):
+            for name in dirs[:] + files:
+                path = os.path.join(root, name)
+                if comparable_path(path) in restored_paths:
+                    continue
+
+                if name in dirs:
+                    dirs.remove(name)
+                try:
+                    tools.remove_path(path)
+                except Exception as e:
+                    tools.log("PackageSync: Unable to delete %s: %s" %
+                              (path, str(e)), force=True)
+
+    tools.apply_restored_preferences(previous_preferences)
+
+    if new_installed_packages is not None:
+        tools.restore_installed_packages_list(
+            new_installed_packages, preserve_packages)
 
 
 def backup_with_prompt_on_done(path):
@@ -112,7 +139,7 @@ def backup_with_prompt_on_done(path):
 
             if confirm_override == sublime.DIALOG_YES:
                 prompt_parameters["operation_to_perform"](path)
-            elif sublime.version()[0] == "3" and confirm_override == sublime.DIALOG_NO:
+            elif confirm_override == sublime.DIALOG_NO:
                 prompt_parameters["initial_text"] = path
                 prompt_for_location()
             else:

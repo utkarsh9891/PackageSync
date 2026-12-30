@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: python -m unittest discover tests
+
+  sublime-text:
+    name: Sublime Text ${{ matrix.build }}, Package Control ${{ matrix.package_control }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: 3211
+            package_control: 3
+            url: https://download.sublimetext.com/Sublime%20Text%20Build%203211%20x64.zip
+          - build: 3211
+            package_control: 4
+            url: https://download.sublimetext.com/Sublime%20Text%20Build%203211%20x64.zip
+          - build: 4200
+            package_control: 4
+            url: https://download.sublimetext.com/sublime_text_build_4200_x64.zip
+          - build: 4215
+            package_control: 4
+            url: https://download.sublimetext.com/sublime_text_build_4215_x64.zip
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Download Sublime Text and Package Control
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/st.zip" "${{ matrix.url }}"
+          python -m zipfile -e "$RUNNER_TEMP/st.zip" "$RUNNER_TEMP/st"
+          if [ "${{ matrix.package_control }}" = 4 ]; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/pc.sublime-package" https://github.com/wbond/package_control/releases/latest/download/Package.Control.sublime-package
+          else
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/pc.zip" https://github.com/wbond/package_control/archive/refs/tags/3.4.1.zip
+            python -m zipfile -e "$RUNNER_TEMP/pc.zip" "$RUNNER_TEMP/pc"
+            python -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2])" "$RUNNER_TEMP/pc3" "$RUNNER_TEMP/pc/package_control-3.4.1"
+            mv "$RUNNER_TEMP/pc3.zip" "$RUNNER_TEMP/pc.sublime-package"
+          fi
+      - name: Test in Sublime Text
+        run: python tests/integration/run.py "$RUNNER_TEMP/st" "$RUNNER_TEMP/pc.sublime-package"

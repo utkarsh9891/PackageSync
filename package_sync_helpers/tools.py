@@ -2,6 +2,7 @@ import sublime
 import sublime_plugin
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -85,7 +86,8 @@ def init_paths():
 def add_packagesync_to_installed_packages():
     package_control_settings = sublime.load_settings(
         "Package Control.sublime-settings")
-    installed_packages = package_control_settings.get("installed_packages", [])
+    installed_packages = package_control_settings.get(
+        "installed_packages") or []
 
     if "PackageSync" not in installed_packages:
         log("PackageSync: Adding self to installed packages list")
@@ -95,9 +97,62 @@ def add_packagesync_to_installed_packages():
     sublime.save_settings("Package Control.sublime-settings")
 
 
-def install_new_packages():
+def restore_installed_packages_list(packages, preserve_existing):
+    """
+    Write a restored package list to the Package Control settings.
+
+    With preserve_existing, the packages which are already listed are kept.
+    Package Control uninstalls any package that is missing from this list.
+    """
+    package_control_settings = sublime.load_settings(
+        "Package Control.sublime-settings")
+
+    installed_packages = []
+    if preserve_existing:
+        installed_packages = package_control_settings.get(
+            "installed_packages") or []
+
+    for package_name in packages:
+        if package_name not in installed_packages:
+            installed_packages.append(package_name)
+
+    package_control_settings.set("installed_packages", installed_packages)
+    sublime.save_settings("Package Control.sublime-settings")
+
+
+def get_missing_packages():
+    """
+    List the packages which Package Control should have, but are not on disk.
+    """
+    package_control_settings = sublime.load_settings(
+        "Package Control.sublime-settings")
+
+    # Package Control's own option to never install missing packages
+    if package_control_settings.get("install_missing", True) is False:
+        return []
+
+    missing_packages = []
+    for package_name in package_control_settings.get("installed_packages") or []:
+        # Both are running already and must not be reinstalled from here
+        if package_name in ("Package Control", "PackageSync"):
+            continue
+
+        if not os.path.exists(os.path.join(
+                sublime.installed_packages_path(), package_name + ".sublime-package")) \
+                and not os.path.isdir(os.path.join(sublime.packages_path(), package_name)):
+            missing_packages.append(package_name)
+
+    return missing_packages
+
+
+def run_package_control_install():
     try:
-        def run_package_control_cleanup():
+        modules = "Package Control.package_control."
+
+        # Package Control 3 has no command for this, so its cleanup task is
+        # started directly. It always runs in the same plugin host as PackageSync.
+        if modules + "package_cleanup" in sys.modules \
+                and modules + "commands.install_packages_command" not in sys.modules:
             # Remove the last-run file in order to trigger the package
             # installation
             pkg_control_last_run = os.path.join(
@@ -105,17 +160,34 @@ def install_new_packages():
             if os.path.isfile(pkg_control_last_run):
                 os.remove(pkg_control_last_run)
 
-            # Import package control cleanup
-            pkg_control_cleanup = sys.modules["Package Control.package_control.package_cleanup"] if sublime.version(
-            )[0] == "3" else sys.modules["package_control.package_cleanup"]
-            pkg_control_cleanup.PackageCleanup().start()
+            sys.modules[modules + "package_cleanup"].PackageCleanup().start()
+            return
 
+        # Package Control 4 may run in another plugin host, where its modules
+        # can not be reached. Commands work across plugin hosts.
+        missing_packages = get_missing_packages()
+        log("PackageSync: Packages to install: %s" % missing_packages)
+
+        # Never pass an empty list. Package Control treats it as "no filter" and
+        # would install every package that exists.
+        if missing_packages:
+            sublime.run_command(
+                "install_packages", {"packages": missing_packages, "unattended": True})
+
+    except Exception as e:
+        log(
+            "PackageSync: Error while installing packages via Package Control.", force=True)
+        log("PackageSync: Error message: %s" % str(e), force=True)
+
+
+def install_new_packages():
+    try:
         # TODO: Verify whether this function call is actually needed. Added as
         # a hack only to cater to a user issue
         # Add PackageSync to the installed packages list if it has been removed
         add_packagesync_to_installed_packages()
 
-        sublime.set_timeout(run_package_control_cleanup, 1000)
+        sublime.set_timeout(run_package_control_install, 1000)
 
     except Exception as e:
         log(
@@ -232,14 +304,124 @@ def save_last_run_data(**kwargs):
         log("PackageSync: Error message %s" % str(e), force=True)
 
 
-def get_installed_packages_list(settings_path):
-    try:
-        with open(settings_path, "r", encoding="utf8") as f:
-            package_control_settings = json.load(f)
-    except:
-        package_control_settings = {}
+def read_settings_file(settings_path):
+    with open(settings_path, "r", encoding="utf-8-sig") as f:
+        # Sublime Text writes trailing commas & allows comments in its settings
+        # files. The json module accepts neither of them.
+        return sublime.decode_value(f.read())
 
-    return package_control_settings.get("installed_packages", [])
+
+def read_user_preferences():
+    """
+    Read the preferences from disk. Returns None if they can not be read.
+    """
+    path = os.path.join(user_settings_folder, "Preferences.sublime-settings")
+    try:
+        preferences = read_settings_file(path) if os.path.exists(path) else {}
+    except Exception:
+        return None
+    return preferences if isinstance(preferences, dict) else None
+
+
+def apply_restored_preferences(previous_preferences):
+    """
+    Bring the preferences in memory in line with the restored file.
+
+    Sublime Text 3 may not notice that the file has changed. Package Control
+    saves the preferences whenever it installs a package, and would overwrite the
+    restored ones with those which are still in memory.
+    """
+    preferences = read_user_preferences()
+    if preferences is None or previous_preferences is None:
+        return
+
+    settings = sublime.load_settings("Preferences.sublime-settings")
+    for key in previous_preferences:
+        if key not in preferences:
+            settings.erase(key)
+    for key, value in preferences.items():
+        if settings.get(key) != value:
+            settings.set(key, value)
+
+
+def get_installed_packages_list(settings_path):
+    """
+    Read the installed packages list from a backup or settings file.
+
+    Raises an error if there is no valid list. An empty list must not be returned
+    instead, as Package Control would then uninstall all packages.
+    """
+    package_control_settings = read_settings_file(settings_path)
+
+    installed_packages = None
+    if isinstance(package_control_settings, dict):
+        installed_packages = package_control_settings.get("installed_packages")
+
+    if not isinstance(installed_packages, list):
+        raise ValueError(
+            "No installed_packages list found in %s" % settings_path)
+
+    return [item for item in installed_packages if isinstance(item, str)]
+
+
+def remove_path(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def replace_file(source, target):
+    """
+    Copy source to target. An existing target stays intact if copying fails.
+    """
+    # Named so that it matches none of the file patterns used for syncing
+    temp_target = os.path.join(
+        os.path.dirname(target), ".psync-%s.tmp" % time.time())
+    try:
+        shutil.copy2(source, temp_target)
+        os.replace(temp_target, target)
+    finally:
+        if os.path.exists(temp_target):
+            os.remove(temp_target)
+
+
+def replace_folder(source, target):
+    """
+    Copy source to target. An existing target stays intact if copying fails.
+    """
+    # Keep a target which is a link to another folder
+    target = os.path.realpath(target)
+    temp_target = "%s.psync-%s" % (target, time.time())
+    old_target = temp_target + "-old"
+
+    try:
+        shutil.copytree(source, temp_target)
+        if os.path.exists(target):
+            os.rename(target, old_target)
+        try:
+            os.rename(temp_target, target)
+        except Exception:
+            if os.path.exists(old_target):
+                os.rename(old_target, target)
+            raise
+    finally:
+        shutil.rmtree(temp_target, True)
+
+    shutil.rmtree(old_target, True)
+
+
+def keep_deleted_copy(path, relative_path):
+    """
+    Keep a copy of a file which online sync is about to delete.
+    """
+    # Outside of the Packages folder, so that Sublime Text does not load it
+    copy_path = os.path.join(
+        os.path.dirname(sublime.packages_path()), "PackageSync Backup", "deleted", relative_path)
+    if not os.path.isdir(os.path.dirname(copy_path)):
+        os.makedirs(os.path.dirname(copy_path))
+    replace_file(path, copy_path)
+    return copy_path
 
 
 def packagesync_cancelled():
