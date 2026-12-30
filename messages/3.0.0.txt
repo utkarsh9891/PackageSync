@@ -1,0 +1,17 @@
+=============
+Release 3.0.0
+=============
+
+Sublime Text 2 is no longer supported. PackageSync has not worked there since
+version 2.1.0. Nothing changes for Sublime Text 3 & 4: your settings, commands,
+key bindings and backups keep working.
+
+This release tidies up the code after many years. You may also notice:
+
+- When asked for a location, the path from your settings is suggested.
+- No copies of your settings are left in the temporary folder anymore.
+- Zip backups are smaller.
+- The documentation is shorter and up to date.
+
+PackageSync is a side project, and contributors are very welcome:
+https://github.com/utkarsh9891/PackageSync/blob/master/CONTRIBUTING.md

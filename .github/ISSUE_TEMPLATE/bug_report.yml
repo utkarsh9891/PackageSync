@@ -1,0 +1,35 @@
+name: Something does not work
+description: Report a problem with PackageSync
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+      description: Please include the steps which lead to the problem.
+    validations:
+      required: true
+  - type: input
+    id: sublime
+    attributes:
+      label: Sublime Text build
+      description: See "About Sublime Text", for example 4200.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PackageSync version
+      description: Run "Package Control - List Packages" to see it.
+  - type: textarea
+    id: console
+    attributes:
+      label: Console output
+      description: Set "debug" to true in the settings of PackageSync, repeat the steps & copy the console (View > Show Console). Please remove anything private.
+      render: text

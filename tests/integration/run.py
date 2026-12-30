@@ -148,7 +148,7 @@ def update_packagesync():
     # Everything has to be the new version, including the helper modules
     check("update takes effect without a restart", run(
         'm = sys.modules.get("PackageSync.PackageSync")\n'
-        'result = bool(m) and hasattr(m.tools, "notify_error") and hasattr(m.online, "merge_package_lists")'),
+        'result = bool(m) and hasattr(m, "backup") and hasattr(m.sync, "Sync")'),
         console()[-900:])
 
 
@@ -177,7 +177,7 @@ def set_up():
 
 
 LOADED = ('m = sys.modules.get("PackageSync.PackageSync")\n'
-          'result = bool(m and hasattr(m.tools, "user_settings_folder") and sublime.active_window())')
+          'result = bool(m and hasattr(m, "sync_queue") and sublime.active_window())')
 
 
 def start(loaded=LOADED):
@@ -288,8 +288,7 @@ def test_online_sync():
     write(user("Extra"), '{"mine": 1}')
     # Without this file, installing packages would add noise
     configure(online_sync_folder=REMOTE, online_sync_enabled=True, ignore_files=["Package Control*"])
-    run("sys.modules['PackageSync.PackageSync'].tools.start_watcher("
-        "sys.modules['PackageSync.PackageSync'].tools.get_psync_settings())")
+    run("m = sys.modules['PackageSync.PackageSync']\nm.watcher.start(m.settings.get_psync_settings())")
     sync = 'sublime.run_command("psync_online_sync", {"mode": ["pull", "push"]})'
     run(sync)
     remote = os.path.join(REMOTE, "Extra.sublime-settings")
