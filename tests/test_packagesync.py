@@ -253,6 +253,13 @@ class PackageSyncTest(unittest.TestCase):
         self.offline.backup_with_prompt_on_done(self.backup)
         self.assertEqual(prompts, [self.backup])
 
+    def test_update_replaces_the_helper_modules(self):
+        old_tools = self.tools
+        importlib.reload(self.plugin)
+        self.assertIsNot(self.plugin.tools, old_tools)
+        self.assertIs(self.plugin.online.tools, self.plugin.tools)
+        self.assertIs(self.plugin.offline.tools, self.plugin.tools)
+
     # Failures must not lose existing data
 
     def fail_copies_to(self, folder, name="copy2"):

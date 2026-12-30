@@ -26,4 +26,7 @@ Fixes for online sync:
 - Changes are synced right after defining the sync folder, without a restart.
 - A single file which can not be synced no longer stops all others.
 
+If a backup or restore fails right after updating to 2.1.2, please restart Sublime
+Text once. From this version on, updates no longer need a restart.
+
 Contributions are welcome: https://github.com/utkarsh9891/PackageSync

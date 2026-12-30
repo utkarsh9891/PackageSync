@@ -6,6 +6,13 @@ import time
 import shutil
 import zipfile
 import json
+import sys
+
+# Sublime Text only reloads this file when the package is updated. Without this, the
+# helper modules of the previous version would be used until the next restart.
+for module_name in list(sys.modules):
+    if module_name.startswith("%s.package_sync_helpers" % __package__):
+        del sys.modules[module_name]
 
 try:
     from .package_sync_helpers import cloud
