@@ -1,18 +1,32 @@
-    ____                __                          _____                    
-   / __ \ ____ _ _____ / /__ ____ _ ____ _ ___     / ___/ __  __ ____   _____
-  / /_/ // __ `// ___// //_// __ `// __ `// _ \    \__ \ / / / // __ \ / ___/
- / ____// /_/ // /__ / ,<  / /_/ // /_/ //  __/   ___/ // /_/ // / / // /__  
-/_/     \__,_/ \___//_/|_| \__,_/ \__, / \___/   /____/ \__, //_/ /_/ \___/  
-                                 /____/                /____/                
+Welcome to PackageSync!
 
-Store off-line backup of your packages & restore them on the same or any other machine.
+Your Sublime Text packages & settings, the same on all your machines.
+Open the command palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) to start.
 
-Do note that PackageSync only syncs your packages list and your user settings.
-But the actual installation of missing/new packages requires a working internet connection.
 
-For details of the package & it's usage, please visit 
-     ==========================================
-     https://github.com/utkarsh9891/PackageSync
-     ==========================================
+KEEP YOUR MACHINES IN SYNC
 
-Thank you!
+  1. Run "PackageSync: Sync Online - Define Online Sync Folder".
+  2. Choose a folder which is synced by Dropbox, Google Drive, OneDrive
+     or a similar application.
+  3. Do the same on your other machines, with the same folder.
+
+  Your packages stay in sync as well: one which you remove on a machine is
+  uninstalled on the others too.
+
+
+MAKE A BACKUP
+
+  Run "PackageSync: Backup/Restore - Backup Packages To Zip (Recommended)".
+  To bring it back, here or on another machine, run
+  "PackageSync: Backup/Restore - Restore Packages From Zip (Recommended)".
+
+
+GOOD TO KNOW
+
+  - Some packages store passwords or tokens in their settings. These are
+    copied as well, so keep your backups & sync folder private.
+  - Change how it works with "Preferences: PackageSync Settings".
+
+Guide:           https://utkarsh9891.github.io/PackageSync/
+Help & feedback: https://github.com/utkarsh9891/PackageSync/issues
