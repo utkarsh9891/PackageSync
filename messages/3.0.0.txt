@@ -8,6 +8,8 @@ key bindings and backups keep working.
 
 This release tidies up the code after many years. You may also notice:
 
+- The settings open side by side with the defaults, also from the command palette
+  with "Preferences: PackageSync Settings".
 - When asked for a location, the path from your settings is suggested.
 - No copies of your settings are left in the temporary folder anymore.
 - Zip backups are smaller.

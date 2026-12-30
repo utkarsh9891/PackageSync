@@ -1,5 +1,13 @@
 [
   {
+    "caption": "Preferences: PackageSync Settings",
+    "command": "edit_settings",
+    "args": {
+      "base_file": "${packages}/PackageSync/PackageSync.sublime-settings",
+      "default": "{\n\t$0\n}\n"
+    }
+  },
+  {
     "caption": "PackageSync: Backup/Restore - Backup Packages To Zip (Recommended)",
     "command": "psync_local_backup_zip"
   },

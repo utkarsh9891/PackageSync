@@ -227,6 +227,18 @@ def test_backups():
     time.sleep(2)
 
 
+def test_settings_window():
+    run('sublime.active_window().run_command("edit_settings", {"base_file": '
+        '"${packages}/PackageSync/PackageSync.sublime-settings", "default": "{\\n\\t$0\\n}\\n"})')
+    names = 'result = [[v.file_name() or v.name() for v in w.views()] for w in sublime.windows()]'
+    check("settings open side by side", wait(lambda: any(
+        len([n for n in views if n and "PackageSync.sublime-settings" in n]) == 2 for views in run(names)), 10), run(names))
+    run('for w in sublime.windows():\n'
+        '    if any("PackageSync.sublime-settings" in (v.file_name() or "") for v in w.views()):\n'
+        '        w.run_command("close_window")')
+    time.sleep(1)
+
+
 def test_damaged_backup():
     shutil.rmtree(FOLDER)
     write(os.path.join(FOLDER, "Package Control.sublime-settings"), '{"installed_packages": ["Pack')
@@ -384,6 +396,7 @@ def main():
         'result = "Package Control.package_control.package_cleanup" in sys.modules')
     print("Sublime Text %s, Python %s" % tuple(run("result = (sublime.version(), sys.version.split()[0])")), flush=True)
     try:
+        test_settings_window()
         test_backups()
         test_damaged_backup()
         test_restore("zip", True, "INI")

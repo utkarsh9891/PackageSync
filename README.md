@@ -46,7 +46,7 @@ Your existing packages & settings are kept by default. Settings which are part o
 
 ## Settings
 
-Open them with `Preferences -> Package Settings -> PackageSync`. All paths may contain `~` for your home folder & environment variables, so that the same settings work on every machine.
+Open them with `Preferences: PackageSync Settings` in the command palette, or `Preferences -> Package Settings -> PackageSync` in the menu. All paths may contain `~` for your home folder & environment variables, so that the same settings work on every machine.
 
 | Setting | Default | Description |
 | --- | --- | --- |
