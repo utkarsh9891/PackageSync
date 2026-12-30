@@ -1,7 +1,10 @@
 """
 Tests PackageSync in a real, portable Sublime Text on Windows or Linux.
 
-    python run.py <Sublime Text folder> <Package Control.sublime-package>
+    python run.py <Sublime Text folder> <Package Control.sublime-package> [<PackageSync release>.zip]
+
+With a zip file of an earlier release, that one is installed first & then updated
+while Sublime Text is running.
 
 The Sublime Text folder must be a throwaway copy: a Data folder is created in it.
 """
@@ -110,6 +113,45 @@ def configure(**settings):
     time.sleep(1)
 
 
+def install_packagesync(release=None):
+    files = {"package-metadata.json": METADATA % ("PackageSync", "0.0.1")}
+    if release:
+        with zipfile.ZipFile(release) as z:
+            for name in z.namelist():
+                if not name.endswith("/"):
+                    files[name.split("/", 1)[1]] = z.read(name)
+    else:
+        for root, dirs, names in os.walk(REPO):
+            dirs[:] = [d for d in dirs if d not in (".git", ".github", "tests", "__pycache__")]
+            for name in names:
+                path = os.path.join(root, name)
+                with open(path, "rb") as f:
+                    files[os.path.relpath(path, REPO).replace(os.sep, "/")] = f.read()
+
+    with zipfile.ZipFile(os.path.join(INSTALLED, "PackageSync.sublime-package"), "w") as z:
+        for name, content in files.items():
+            z.writestr(name, content)
+
+
+def update_packagesync():
+    """Update in the same way as Package Control does."""
+    ignore = ('s = sublime.load_settings("Preferences.sublime-settings")\n'
+              's.set("ignored_packages", %r)\nsublime.save_settings("Preferences.sublime-settings")')
+    ignored = run('result = sublime.load_settings("Preferences.sublime-settings").get("ignored_packages") or []')
+    run(ignore % (ignored + ["PackageSync"],))
+    time.sleep(2)
+    install_packagesync()
+    time.sleep(1)
+    run(ignore % (ignored,))
+    wait(lambda: run(LOADED), 20)
+    time.sleep(2)
+    # Everything has to be the new version, including the helper modules
+    check("update takes effect without a restart", run(
+        'm = sys.modules.get("PackageSync.PackageSync")\n'
+        'result = bool(m) and hasattr(m.tools, "notify_error") and hasattr(m.online, "merge_package_lists")'),
+        console()[-900:])
+
+
 def set_up():
     for path in (USER, INSTALLED, CMD, REMOTE, BACKUP):
         os.makedirs(path)
@@ -123,13 +165,7 @@ def set_up():
     if os.environ.get("PSYNC_CA_BUNDLE"):
         shutil.copy(os.environ["PSYNC_CA_BUNDLE"], os.path.join(USER, "Package Control.user-ca-bundle"))
 
-    with zipfile.ZipFile(os.path.join(INSTALLED, "PackageSync.sublime-package"), "w") as z:
-        z.writestr("package-metadata.json", METADATA % ("PackageSync", "0.0.1"))
-        for root, dirs, files in os.walk(REPO):
-            dirs[:] = [d for d in dirs if d not in (".git", "tests", "__pycache__")]
-            for name in files:
-                path = os.path.join(root, name)
-                z.write(path, os.path.relpath(path, REPO))
+    install_packagesync(sys.argv[3] if len(sys.argv) > 3 else None)
     with zipfile.ZipFile(os.path.join(INSTALLED, "Mine.sublime-package"), "w") as z:
         z.writestr("package-metadata.json", METADATA % ("Mine", "1.0.0"))
 
@@ -140,12 +176,14 @@ def set_up():
     write(user("PackageSync"), "{}")
 
 
-def start():
+LOADED = ('m = sys.modules.get("PackageSync.PackageSync")\n'
+          'result = bool(m and hasattr(m.tools, "user_settings_folder") and sublime.active_window())')
+
+
+def start(loaded=LOADED):
     name = "sublime_text.exe" if os.name == "nt" else "sublime_text"
     process = subprocess.Popen(
         [os.path.join(ST, name), "--multiinstance", "-n"], env=dict(os.environ, PSYNC_TEST_DIR=CMD))
-    loaded = ('m = sys.modules.get("PackageSync.PackageSync")\n'
-              'result = bool(m and hasattr(m.tools, "user_settings_folder") and sublime.active_window())')
     seen = 0
     end = time.time() + 60
     while seen < 8 and time.time() < end:
@@ -332,7 +370,13 @@ def test_deleted_while_closed(process):
 def main():
     global removable
     set_up()
-    process = start()
+    if len(sys.argv) > 3:
+        # The earlier release may be in a plugin host which can not be reached
+        process = start("result = bool(sublime.active_window())")
+        time.sleep(8)
+        update_packagesync()
+    else:
+        process = start()
     # Package Control 3 has no command to remove packages. In another plugin host,
     # it removes them when Sublime Text is started the next time.
     with zipfile.ZipFile(sys.argv[2]) as z:
