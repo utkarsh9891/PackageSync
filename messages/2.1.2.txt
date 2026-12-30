@@ -11,4 +11,14 @@ Fixes for restoring backups, mainly on Sublime Text 4:
 - "Restore Installed Packages List Only" now respects "preserve_packages". By
   default, it adds to your installed packages instead of replacing them.
 
+Fixes for losing settings:
+
+- Online sync no longer deletes your settings if the sync folder is empty or
+  unavailable, e.g. because Dropbox has not finished downloading.
+- Files deleted by online sync are kept in "PackageSync Backup/deleted", next
+  to your Packages folder.
+- Adding a file to "ignore_files" no longer deletes it when syncing.
+- A failed restore no longer leaves you without any settings.
+- A failed backup no longer deletes your previous backup.
+
 For usage, please visit https://github.com/utkarsh9891/PackageSync

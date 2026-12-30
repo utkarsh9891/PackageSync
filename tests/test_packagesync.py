@@ -1,5 +1,5 @@
 """
-Tests for the restore operations, using a minimal fake of the Sublime Text API.
+Tests for backup, restore & sync, using a minimal fake of the Sublime Text API.
 
 Run from the repository root: python3 -m unittest discover tests
 """
@@ -12,6 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
+import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PC = "Package Control.package_control."
@@ -46,10 +47,10 @@ def fake_decode_value(text):
     return json.loads(re.sub(r",(\s*[\]}])", r"\1", text)) if text.strip() else None
 
 
-class RestoreTest(unittest.TestCase):
+class PackageSyncTest(unittest.TestCase):
 
     def setUp(self):
-        self.base = tempfile.mkdtemp()
+        self.base = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.base, True)
         self.user = os.path.join(self.base, "Packages", "User")
         self.installed = os.path.join(self.base, "Installed Packages")
@@ -73,6 +74,7 @@ class RestoreTest(unittest.TestCase):
             self.settings.setdefault(name, {}))
         st.save_settings = lambda name: None
         st.set_timeout = lambda callback, delay=0: callback()
+        st.status_message = lambda message: None
         st.run_command = lambda name, args=None: self.commands.append(
             (name, args))
         st.decode_value = fake_decode_value
@@ -95,12 +97,21 @@ class RestoreTest(unittest.TestCase):
         self.logged = []
         self.tools.log = lambda *args, **kwargs: self.logged.append(args[0])
         self.addCleanup(shutil.rmtree, self.tools.temp_restore_folder, True)
+        self.addCleanup(shutil.rmtree, self.tools.temp_backup_folder, True)
 
     def write(self, folder, name, text="{}"):
         path = os.path.join(folder, name)
         with open(path, "w", encoding="utf8") as f:
             f.write(text)
         return path
+
+    def read(self, folder, name):
+        with open(os.path.join(folder, name), encoding="utf8") as f:
+            return f.read()
+
+    def files(self, folder):
+        return sorted(os.path.relpath(os.path.join(root, name), folder)
+                      for root, _, names in os.walk(folder) for name in names)
 
     def package_list(self):
         return self.settings["Package Control.sublime-settings"]["installed_packages"]
@@ -205,6 +216,162 @@ class RestoreTest(unittest.TestCase):
                 show_input_panel=lambda *args: prompts.append(args[1]))}
         self.offline.backup_with_prompt_on_done(self.backup)
         self.assertEqual(prompts, [self.backup])
+
+    # Failures must not lose existing data
+
+    def fail_copies_to(self, folder, name="copy2"):
+        original = getattr(shutil, name)
+        self.addCleanup(setattr, shutil, name, original)
+
+        def copy(src, dst, *args, **kwargs):
+            if str(dst).startswith(folder):
+                raise OSError("disk full")
+            return original(src, dst, *args, **kwargs)
+        setattr(shutil, name, copy)
+
+    def test_failed_restore_keeps_user_settings(self):
+        self.settings["PackageSync.sublime-settings"]["preserve_packages"] = False
+        self.write(self.user, "Mine.sublime-settings", "original")
+        self.write(self.backup, "Mine.sublime-settings", "from backup")
+        self.fail_copies_to(self.user)
+        self.restore_folder()
+        self.assertEqual(os.listdir(self.user), ["Mine.sublime-settings"])
+        self.assertEqual(self.read(self.user, "Mine.sublime-settings"), "original")
+
+    def test_restore_without_preserving_deletes_everything_else(self):
+        self.settings["PackageSync.sublime-settings"]["preserve_packages"] = False
+        os.makedirs(os.path.join(self.user, "Old"))
+        self.write(os.path.join(self.user, "Old"), "old.txt")
+        self.write(self.user, "Old.sublime-settings")
+        os.makedirs(os.path.join(self.backup, "New"))
+        self.write(os.path.join(self.backup, "New"), "new.txt")
+        self.write(self.backup, "Other.sublime-settings")
+        self.restore_folder()
+        self.assertEqual(self.files(self.user), [
+            os.path.join("New", "new.txt"), "Other.sublime-settings"])
+        self.assertFalse(os.path.exists(os.path.join(self.user, "Old")))
+
+    def test_restored_file_with_other_case_is_not_deleted(self):
+        self.settings["PackageSync.sublime-settings"]["preserve_packages"] = False
+        self.write(self.user, "Foo.sublime-settings", "original")
+        self.write(self.backup, "foo.sublime-settings", "from backup")
+        self.restore_folder()
+        self.assertEqual(self.read(self.user, "foo.sublime-settings"), "from backup")
+
+    def test_failed_backups_keep_the_previous_backup(self):
+        self.settings["PackageSync.sublime-settings"]["include_files"] = ["*"]
+        self.write(self.user, "Mine.sublime-settings", "new")
+        folder = os.path.join(self.base, "old_backup")
+        os.makedirs(folder)
+        self.write(folder, "kept.txt", "old")
+        archive = self.write(self.base, "old_backup.zip", "old")
+        packages = self.write(self.base, "old_backup.txt", "old")
+
+        self.fail_copies_to(self.base)
+        self.fail_copies_to(self.base, "copytree")
+        self.plugin.PsyncLocalBackupFolderCommand().backup_folder(folder)
+        self.plugin.PsyncLocalBackupZipCommand().backup_zip(archive)
+        self.plugin.PsyncLocalBackupListCommand().backup_pkg_list(packages)
+        self.assertEqual(self.files(folder), ["kept.txt"])
+        self.assertEqual(self.read(self.base, "old_backup.zip"), "old")
+        self.assertEqual(self.read(self.base, "old_backup.txt"), "old")
+        self.assertEqual([n for n in os.listdir(self.base) if "psync" in n], [])
+
+    def test_incomplete_temp_backup_keeps_the_previous_backup(self):
+        folder = os.path.join(self.base, "old_backup")
+        os.makedirs(folder)
+        self.write(folder, "kept.txt", "old")
+        self.fail_copies_to(self.tools.temp_backup_folder, "copytree")
+        self.plugin.PsyncLocalBackupFolderCommand().backup_folder(folder)
+        self.assertEqual(self.files(folder), ["kept.txt"])
+
+    def test_backups_replace_the_previous_backup(self):
+        self.settings["PackageSync.sublime-settings"].update(
+            include_files=["*.sublime-settings"], ignore_files=["Secret*"])
+        for name in ("Mine.sublime-settings", "Secret.sublime-settings", "other.xyz"):
+            self.write(self.user, name)
+        folder = os.path.join(self.base, "old_backup")
+        os.makedirs(folder)
+        self.write(folder, "stale.txt")
+        archive = self.write(self.base, "old_backup.zip", "old")
+        packages = self.write(self.base, "old_backup.txt", "old")
+
+        self.plugin.PsyncLocalBackupFolderCommand().backup_folder(folder)
+        self.plugin.PsyncLocalBackupZipCommand().backup_zip(archive)
+        self.plugin.PsyncLocalBackupListCommand().backup_pkg_list(packages)
+        self.assertEqual(self.files(folder), ["Mine.sublime-settings"])
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(z.namelist(), ["Mine.sublime-settings"])
+        self.assertEqual(
+            self.tools.get_installed_packages_list(packages), self.package_list())
+
+    # Online sync
+
+    def synced(self, *names):
+        self.remote = os.path.join(self.base, "remote")
+        os.makedirs(self.remote)
+        self.settings["PackageSync.sublime-settings"].update(
+            include_files=["*.sublime-settings"], ignore_files=[], ignore_dirs=[],
+            online_sync_enabled=True, online_sync_folder=self.remote)
+        for name in names:
+            self.write(self.user, name, "original")
+        self.sync()
+        self.assertEqual(self.files(self.remote), sorted(names))
+
+    def sync(self, **kwargs):
+        self.plugin.online.Sync(**kwargs).run()
+
+    def synced_user_files(self):
+        return [n for n in self.files(self.user) if n != "PackageSync.last-run"]
+
+    def deleted_copy(self, name):
+        return os.path.join(self.base, "PackageSync Backup", "deleted", name)
+
+    def test_empty_or_missing_sync_folder_deletes_nothing(self):
+        self.synced("a.sublime-settings", "b.sublime-settings")
+        for name in self.files(self.remote):
+            os.remove(os.path.join(self.remote, name))
+        item = {"type": "d", "key": "a.sublime-settings", "path": "", "dir": "", "version": 1}
+        self.sync()
+        self.sync(mode=["pull"], item=item)
+        os.rmdir(self.remote)
+        self.sync()
+        self.sync(mode=["pull"], item=item)
+        self.assertEqual(
+            self.synced_user_files(), ["a.sublime-settings", "b.sublime-settings"])
+
+    def test_sync_continues_once_the_folder_is_back(self):
+        self.synced("a.sublime-settings", "b.sublime-settings")
+        os.rename(self.remote, self.remote + "-away")
+        os.makedirs(self.remote)
+        self.sync()
+        os.rmdir(self.remote)
+        os.rename(self.remote + "-away", self.remote)
+        os.remove(os.path.join(self.remote, "a.sublime-settings"))
+        self.sync()
+        self.assertEqual(self.synced_user_files(), ["b.sublime-settings"])
+
+    def test_deleted_files_are_kept_as_a_copy(self):
+        self.synced("a.sublime-settings", "b.sublime-settings")
+        os.remove(os.path.join(self.remote, "a.sublime-settings"))
+        self.sync()
+        self.assertEqual(self.synced_user_files(), ["b.sublime-settings"])
+        self.assertTrue(os.path.isfile(self.deleted_copy("a.sublime-settings")))
+
+    def test_file_is_not_deleted_if_no_copy_can_be_kept(self):
+        self.synced("a.sublime-settings", "b.sublime-settings")
+        os.remove(os.path.join(self.remote, "a.sublime-settings"))
+        self.fail_copies_to(os.path.join(self.base, "PackageSync Backup"))
+        self.sync(mode=["pull"])
+        self.assertIn("a.sublime-settings", self.synced_user_files())
+
+    def test_newly_ignored_files_are_not_deleted(self):
+        self.synced("a.sublime-settings", "b.sublime-settings")
+        self.settings["PackageSync.sublime-settings"]["ignore_files"] = ["a.*"]
+        self.sync()
+        both = ["a.sublime-settings", "b.sublime-settings"]
+        self.assertEqual(self.synced_user_files(), both)
+        self.assertEqual(self.files(self.remote), both)
 
 
 if __name__ == "__main__":

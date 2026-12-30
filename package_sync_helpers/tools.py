@@ -2,6 +2,7 @@ import sublime
 import sublime_plugin
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -324,6 +325,66 @@ def get_installed_packages_list(settings_path):
             "No installed_packages list found in %s" % settings_path)
 
     return [item for item in installed_packages if isinstance(item, str)]
+
+
+def remove_path(path):
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    elif os.path.lexists(path):
+        os.remove(path)
+
+
+def replace_file(source, target):
+    """
+    Copy source to target. An existing target stays intact if copying fails.
+    """
+    # Named so that it matches none of the file patterns used for syncing
+    temp_target = os.path.join(
+        os.path.dirname(target), ".psync-%s.tmp" % time.time())
+    try:
+        shutil.copy2(source, temp_target)
+        os.replace(temp_target, target)
+    finally:
+        if os.path.exists(temp_target):
+            os.remove(temp_target)
+
+
+def replace_folder(source, target):
+    """
+    Copy source to target. An existing target stays intact if copying fails.
+    """
+    # Keep a target which is a link to another folder
+    target = os.path.realpath(target)
+    temp_target = "%s.psync-%s" % (target, time.time())
+    old_target = temp_target + "-old"
+
+    try:
+        shutil.copytree(source, temp_target)
+        if os.path.exists(target):
+            os.rename(target, old_target)
+        try:
+            os.rename(temp_target, target)
+        except Exception:
+            if os.path.exists(old_target):
+                os.rename(old_target, target)
+            raise
+    finally:
+        shutil.rmtree(temp_target, True)
+
+    shutil.rmtree(old_target, True)
+
+
+def keep_deleted_copy(path, relative_path):
+    """
+    Keep a copy of a file which online sync is about to delete.
+    """
+    # Outside of the Packages folder, so that Sublime Text does not load it
+    copy_path = os.path.join(
+        os.path.dirname(sublime.packages_path()), "PackageSync Backup", "deleted", relative_path)
+    if not os.path.isdir(os.path.dirname(copy_path)):
+        os.makedirs(os.path.dirname(copy_path))
+    replace_file(path, copy_path)
+    return copy_path
 
 
 def packagesync_cancelled():

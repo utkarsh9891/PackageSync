@@ -41,6 +41,8 @@ On your second machine please wait until all the backup files are available and 
 
 __Restart__ Sublime Text & Package Control will check for missing packages and install them automatically. From now on everything should work very smoothly.
 
+> *Note*: If the sync folder is empty or unavailable, syncing is skipped & your settings are left untouched. When a file is deleted on another machine, PackageSync deletes it here as well, but keeps a copy in the folder `PackageSync Backup/deleted` next to your Packages folder.
+
 > *Note*: __For PackageSync to automatically manage installation & removal of packages (without requiring any restart)__ as per sync or restore operation [Package Control](https://sublime.wbond.net) needs to be installed as well. Otherwise, installation or removal would require restart of Sublime Text.
 
 ## Usage

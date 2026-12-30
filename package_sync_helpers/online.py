@@ -61,7 +61,14 @@ class Sync(threading.Thread):
         threading.Thread.__init__(self)
 
     def run(self):
-        sync_interval = self.psync_settings.get("online_sync_interval", 1)
+        # Checked before anything else, as an empty folder looks just like a
+        # folder from which the user has deleted all files
+        if self.is_sync_folder_unavailable():
+            message = "PackageSync: Sync skipped, as the online sync folder is empty or unavailable. " \
+                "If this is intended, define the online sync folder again."
+            tools.log(message, force=True)
+            sublime.set_timeout(lambda: sublime.status_message(message), 0)
+            return
 
         # Stop watcher and wait for the poll
         tools.pause_watcher(
@@ -92,6 +99,18 @@ class Sync(threading.Thread):
         # Restart watcher again
         tools.pause_watcher(
             False, local="pull" in self.mode, remote="push" in self.mode)
+
+    def is_sync_folder_unavailable(self):
+        """
+        Check if all files of the last sync have vanished from the sync folder.
+
+        This happens when the syncing application is not running, has been signed
+        out or has not finished downloading.
+        """
+        if not tools.load_last_run_data().get("last_run_data_remote"):
+            return False
+
+        return not self.find_files(self.psync_settings.get("online_sync_folder"))
 
     def find_files(self, path):
         tools.log("PackageSync: find_files started for %s" % path)
@@ -151,8 +170,9 @@ class Sync(threading.Thread):
         # tools.log("PackageSync: deleted_local_data: %s" % deleted_local_data)
         # tools.log("PackageSync: deleted_remote_data: %s" % deleted_remote_data)
 
+        # Files which still exist have not been deleted, but are ignored by now
         diff = [{"type": "d", "key": key}
-                for key in last_run_data_remote if key not in remote_data]
+                for key in deleted_remote_data if not os.path.exists(os.path.join(remote_dir, key))]
         for key, value in remote_data.items():
             if key in deleted_local_data:
                 pass
@@ -229,8 +249,15 @@ class Sync(threading.Thread):
         # If a file was delated
         elif item["type"] == "d":
             if os.path.isfile(target):
+                try:
+                    copy_path = tools.keep_deleted_copy(target, item["key"])
+                except Exception as e:
+                    tools.log("PackageSync: Not deleting %s, as no copy could be kept: %s" % (
+                        target, str(e)), force=True)
+                    return
                 os.remove(target)
-                tools.log("PackageSync: Deleted %s" % target)
+                tools.log("PackageSync: Deleted %s, a copy is kept at %s" % (
+                    target, copy_path), force=True)
 
             try:
                 del last_run_data_local[item["key"]]
@@ -320,8 +347,9 @@ class Sync(threading.Thread):
         # tools.log("PackageSync: deleted_local_data: %s" % deleted_local_data)
         # tools.log("PackageSync: deleted_remote_data: %s" % deleted_remote_data)
 
+        # Files which still exist have not been deleted, but are ignored by now
         diff = [{"type": "d", "key": key}
-                for key in last_run_data_local if key not in local_data]
+                for key in deleted_local_data if not os.path.exists(os.path.join(local_dir, key))]
         for key, value in local_data.items():
             if key in deleted_remote_data:
                 pass
