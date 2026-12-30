@@ -722,5 +722,18 @@ class PackageSyncTest(unittest.TestCase):
         self.assertEqual(self.files(self.remote), both)
 
 
+class MessagesTest(unittest.TestCase):
+    """Package Control silently shows nothing if messages.json is wrong."""
+
+    def test_all_messages_are_listed(self):
+        with open(os.path.join(REPO, "messages.json"), "r", encoding="utf8") as f:
+            messages = json.load(f)
+        for name, path in messages.items():
+            self.assertTrue(name == "install" or re.match(r"\d+\.\d+\.\d+$", name), name)
+            self.assertEqual(path, "messages/%s.txt" % name)
+        files = ["messages/" + name for name in os.listdir(os.path.join(REPO, "messages"))]
+        self.assertEqual(sorted(messages.values()), sorted(files))
+
+
 if __name__ == "__main__":
     unittest.main()
