@@ -18,7 +18,7 @@ python3 -m unittest discover tests
 
 These use a fake of the Sublime Text API & take less than a second. Please add a test for every bug fix.
 
-Pull requests are also tested in real copies of Sublime Text 3 & 4 on Windows, see [tests/integration/run.py](tests/integration/run.py). You can run it yourself on Windows & Linux, with a throwaway copy of Sublime Text.
+Pull requests are also tested in real copies of Sublime Text 3 & 4 on Windows, see [tests/integration/run.py](tests/integration/run.py). You can run it yourself on Windows & Linux, with a throwaway copy of Sublime Text. Pull requests which only change the documentation or website are not tested.
 
 ## Code
 
