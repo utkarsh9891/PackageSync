@@ -1,10 +1,8 @@
 import sublime
-import sublime_plugin
 
-import fnmatch
+import json
 import os
-import shutil
-import sys
+import tempfile
 import threading
 import time
 
@@ -13,14 +11,14 @@ try:
 except ValueError:
     from package_sync_helpers import tools
 
+PACKAGE_LIST = "Package Control.sublime-settings"
+
 
 class Queue(object):
 
-    current = None
-    pool = []
-
     def __init__(self):
-        pass
+        self.current = None
+        self.pool = []
 
     def start(self):
         # Clear old thread
@@ -40,23 +38,42 @@ class Queue(object):
                 sublime.set_timeout(lambda: self.start(), 500)
 
     def has(self, key):
-        pool = self.pool + [self.current] if self.current else []
-        return any([item for item in pool if item["key"] == key])
+        items = self.pool + ([self.current] if self.current else [])
+        return any(item["key"] == key for item in items)
 
     def add(self, thread, key=None):
         self.pool += [{"key": key if key else thread.name, "thread": thread}]
         self.start()
 
 
+def is_newer(item, other):
+    return int(item["version"]) > int(other["version"])
+
+
+def merge_package_lists(local, remote, last_synced):
+    """
+    Combine the changes which were made on both sides since the last sync.
+
+    Without a last synced list, e.g. when a machine joins a sync folder, nothing
+    is known to have been removed & all packages are kept.
+    """
+    removed = [item for item in last_synced or []
+               if (item not in local or item not in remote)
+               and item not in tools.PROTECTED_PACKAGES]
+    merged = remote + [item for item in local if item not in remote]
+    return [item for item in merged if item not in removed]
+
+
 class Sync(threading.Thread):
 
     def __init__(self, mode=["pull", "push"], override=False, item=None):
-        psync_settings = tools.get_psync_settings()
-
-        self.psync_settings = psync_settings
+        self.psync_settings = tools.get_psync_settings()
         self.mode = mode
         self.item = item
         self.override = override
+        self.local_dir = os.path.join(sublime.packages_path(), "User")
+        self.remote_dir = self.psync_settings["online_sync_folder"]
+        self.failed_files = []
 
         threading.Thread.__init__(self)
 
@@ -64,41 +81,37 @@ class Sync(threading.Thread):
         # Checked before anything else, as an empty folder looks just like a
         # folder from which the user has deleted all files
         if self.is_sync_folder_unavailable():
-            message = "PackageSync: Sync skipped, as the online sync folder is empty or unavailable. " \
-                "If this is intended, define the online sync folder again."
-            tools.log(message, force=True)
-            sublime.set_timeout(lambda: sublime.status_message(message), 0)
+            tools.notify("Sync skipped, as the online sync folder is empty or unavailable. "
+                         "If this is intended, define the online sync folder again.")
             return
 
+        pull, push = "pull" in self.mode, "push" in self.mode
+
         # Stop watcher and wait for the poll
-        tools.pause_watcher(
-            local="pull" in self.mode, remote="push" in self.mode)
+        tools.pause_watcher(local=pull, remote=push)
+        try:
+            if self.item:
+                self.sync_items([self.item], pull)
+            else:
+                tools.log("PackageSync: Complete sync started.", force=True)
+                if pull:
+                    self.sync_all(True)
+                if push:
+                    self.sync_all(False)
+                if not self.failed_files:
+                    tools.notify("Sync done.")
 
-        # If no item pull and push all
-        if not self.item:
-            tools.log("PackageSync: Complete sync started.", force=True)
+        except Exception as e:
+            tools.log("PackageSync: Error message: %s" % str(e), force=True)
+            tools.notify("Sync failed. See the console for details.")
 
-            # Fetch all items from the remote location
-            if "pull" in self.mode:
-                self.pull_all()
+        finally:
+            # Restart watcher again
+            tools.pause_watcher(False, local=pull, remote=push)
 
-            # Push all items to the remote location
-            if "push" in self.mode:
-                self.push_all()
-
-            tools.log("PackageSync: Complete sync done.", force=True)
-        else:
-            # Pull the selected item
-            if "pull" in self.mode:
-                self.pull(self.item)
-
-            # Push the selected item
-            if "push" in self.mode:
-                self.push(self.item)
-
-        # Restart watcher again
-        tools.pause_watcher(
-            False, local="pull" in self.mode, remote="push" in self.mode)
+        if self.failed_files:
+            tools.notify("Unable to sync %s. See the console for details." %
+                         ", ".join(sorted(set(self.failed_files))))
 
     def is_sync_folder_unavailable(self):
         """
@@ -110,326 +123,206 @@ class Sync(threading.Thread):
         if not tools.load_last_run_data().get("last_run_data_remote"):
             return False
 
-        return not self.find_files(self.psync_settings.get("online_sync_folder"))
+        return not self.find_files(self.remote_dir)
 
     def find_files(self, path):
-        tools.log("PackageSync: find_files started for %s" % path)
+        return tools.find_files(path, self.psync_settings)
 
-        include_files = self.psync_settings["include_files"]
-        ignore_files = self.psync_settings["ignore_files"]
-        ignore_dirs = self.psync_settings["ignore_dirs"]
+    def sync_all(self, pull):
+        """
+        Bring one side up to date with the other: the local side for a pull, the
+        remote side for a push.
+        """
+        tools.log("PackageSync: %s all started with override = %s" %
+                  ("Pull" if pull else "Push", self.override))
 
-        # tools.log("PackageSync: path %s" % path)
-        # tools.log("PackageSync: include_files %s" % include_files)
-        # tools.log("PackageSync: ignore_files %s" % ignore_files)
-        # tools.log("PackageSync: ignore_dirs %s" % ignore_dirs)
+        last_run_data = tools.load_last_run_data()
+        last_local = last_run_data.get("last_run_data_local", {})
+        last_remote = last_run_data.get("last_run_data_remote", {})
 
-        resources = {}
-        for root, dirs, files in os.walk(path):
-            [dirs.remove(dir)
-             for dir in dirs if dir in ignore_dirs]
+        source_dir, target_dir = self.remote_dir, self.local_dir
+        last_source, last_target = last_remote, last_local
+        if not pull:
+            source_dir, target_dir = target_dir, source_dir
+            last_source, last_target = last_target, last_source
 
-            for file in files:
-                absolute_path = os.path.join(root, file)
-                relative_path = os.path.relpath(absolute_path, path)
+        source, target = self.find_files(source_dir), self.find_files(target_dir)
 
-                include_matches = [
-                    fnmatch.fnmatch(relative_path, p) for p in include_files]
-                ignore_matches = [
-                    fnmatch.fnmatch(relative_path, p) for p in ignore_files]
-                if any(ignore_matches) or not any(include_matches):
+        items = []
+        # Deletions which are left for the opposite direction to deal with
+        pending_source, pending_target = {}, {}
+        # Changes which are left for it as well, so must still look like changes
+        changed_target = {}
+
+        for key, value in last_source.items():
+            # Files which still exist have not been deleted, but are ignored by now
+            if key in source or os.path.exists(os.path.join(source_dir, key)):
+                continue
+            if key in target and key in last_target and is_newer(target[key], last_target[key]):
+                # Changed on one side & deleted on the other. The change wins.
+                pending_source[key] = value
+                changed_target[key] = last_target[key]
+            else:
+                items.append({"type": "d", "key": key})
+
+        for key, value in source.items():
+            item = dict({"key": key}, **value)
+            if key not in target:
+                deleted = key in last_target and not os.path.exists(
+                    os.path.join(target_dir, key))
+                if deleted and not (key in last_source and is_newer(value, last_source[key])):
+                    pending_target[key] = last_target[key]
                     continue
+                items.append(dict(item, type="c"))
+            elif is_newer(value, target[key]) or self.override:
+                items.append(dict(item, type="m"))
 
-                resources[relative_path] = {"version": os.path.getmtime(
-                    absolute_path), "path": absolute_path, "dir": os.path.dirname(relative_path)}
-
-        return resources
-
-    def pull_all(self):
-        tools.log("PackageSync: pull_all started with override = %s" %
-              self.override)
-
-        local_dir = os.path.join(sublime.packages_path(), "User")
-        remote_dir = self.psync_settings["online_sync_folder"]
-
-        local_data = self.find_files(local_dir)
-        remote_data = self.find_files(remote_dir)
-
-        # Get data of last sync
-        last_run_data = tools.load_last_run_data()
-        last_run_data_local = last_run_data.get("last_run_data_local", {})
-        last_run_data_remote = last_run_data.get("last_run_data_remote", {})
-
-        deleted_local_data = [
-            key for key in last_run_data_local if key not in local_data]
-        deleted_remote_data = [
-            key for key in last_run_data_remote if key not in remote_data]
-
-        # tools.log("PackageSync: local_data: %s" % local_data)
-        # tools.log("PackageSync: remote_data: %s" % remote_data)
-        # tools.log("PackageSync: deleted_local_data: %s" % deleted_local_data)
-        # tools.log("PackageSync: deleted_remote_data: %s" % deleted_remote_data)
-
-        # Files which still exist have not been deleted, but are ignored by now
-        diff = [{"type": "d", "key": key}
-                for key in deleted_remote_data if not os.path.exists(os.path.join(remote_dir, key))]
-        for key, value in remote_data.items():
-            if key in deleted_local_data:
-                pass
-            elif key not in local_data:
-                diff += [dict({"type": "c", "key": key}, **value)]
-            elif int(value["version"]) > int(local_data[key]["version"]) or self.override:
-                diff += [dict({"type": "m", "key": key}, **value)]
-
-        for item in diff:
-            self.pull(item)
+        self.sync_items(items, pull)
 
         # Set data for next last sync
+        source, target = self.find_files(source_dir), self.find_files(target_dir)
+        source = dict(pending_source, **source)
+        target = dict(pending_target, **target)
+        target.update(changed_target)
         tools.save_last_run_data(
-            last_run_data_local=self.find_files(local_dir),
-            last_run_data_remote=self.find_files(remote_dir))
+            last_run_data_local=target if pull else source,
+            last_run_data_remote=source if pull else target)
 
-    def pull(self, item):
-        tools.log("PackageSync: pull started for %s" % item)
-
-        local_dir = os.path.join(sublime.packages_path(), "User")
-        remote_dir = self.psync_settings.get("sync_folder")
-
-        # Get data of last sync
-        last_run_data = tools.load_last_run_data()
-        last_run_data_local = last_run_data.get("last_run_data_local", {})
-        last_run_data_remote = last_run_data.get("last_run_data_remote", {})
-
-        # Make target file path and directory
-        target = os.path.join(local_dir, item["key"])
-        target_dir = os.path.dirname(target)
-
-        # TODO -- Added for error mitigation but theoretically this was not needed
-        # Verify why the error is occuring for these variables
-        try:
-            previous_installed_packages
-            installed_packages
-        except NameError:
-            previous_installed_packages = []
-            installed_packages = []
-
-        # Skip if file was just pushed
-        try:
-            if item["type"] == "c" or item["type"] == "m":
-
-                # Check for an updated Package Control setting file and backup
-                # old file
-                if item["key"] == "Package Control.sublime-settings":
-                    previous_installed_packages = tools.load_installed_packages(
-                        target)
-                    installed_packages = tools.load_installed_packages(
-                        item["path"])
-
-                # Check if the watcher detects a file again
-                if last_run_data_local[item["key"]]["version"] == item["version"]:
-                    # tools.log("PackageSync: Already pulled")
-                    return
-        except:
-            pass
-
-        # If a file was created
-        if item["type"] == "c":
-
-            if not os.path.isdir(target_dir):
-                os.makedirs(target_dir)
-
-            shutil.copy2(item["path"], target)
-            tools.log("PackageSync: Created %s" % target)
-            #
-            last_run_data_local[item["key"]] = {
-                "path": target, "dir": item["dir"], "version": item["version"]}
-            last_run_data_remote[item["key"]] = {
-                "path": item["path"], "dir": item["dir"], "version": item["version"]}
-
-        # If a file was delated
-        elif item["type"] == "d":
-            if os.path.isfile(target):
-                try:
-                    copy_path = tools.keep_deleted_copy(target, item["key"])
-                except Exception as e:
-                    tools.log("PackageSync: Not deleting %s, as no copy could be kept: %s" % (
-                        target, str(e)), force=True)
-                    return
-                os.remove(target)
-                tools.log("PackageSync: Deleted %s, a copy is kept at %s" % (
-                    target, copy_path), force=True)
-
+    def sync_items(self, items, pull):
+        for item in items:
             try:
-                del last_run_data_local[item["key"]]
-                del last_run_data_remote[item["key"]]
-            except:
-                pass
+                self.sync_item(item, pull)
+            except Exception as e:
+                # The other files can still be synced
+                self.failed_files.append(item["key"])
+                tools.log("PackageSync: Error while syncing %s: %s" %
+                          (item["key"], str(e)), force=True)
 
-            # Check if directory is empty and remove it if, just cosmetic issue
-            if os.path.isdir(target_dir) and not os.listdir(target_dir):
-                os.rmdir(target_dir)
+    def sync_item(self, item, pull):
+        """
+        Copy or delete a single file.
+        """
+        tools.log("PackageSync: %s started for %s" %
+                  ("Pull" if pull else "Push", item))
 
-        # If a file was modified
-        elif item["type"] == "m":
+        key = item["key"]
+        last_run_data = tools.load_last_run_data()
+        last_local = last_run_data.get("last_run_data_local", {})
+        last_remote = last_run_data.get("last_run_data_remote", {})
 
-            if not os.path.isdir(target_dir):
-                os.mkdir(target_dir)
-            shutil.copy2(item["path"], target)
-            tools.log("PackageSync: Updated %s" % target)
-            #
-            last_run_data_local[item["key"]] = {
-                "path": target, "dir": item["dir"], "version": item["version"]}
-            last_run_data_remote[item["key"]] = {
-                "path": item["path"], "dir": item["dir"], "version": item["version"]}
+        target_dir = self.local_dir if pull else self.remote_dir
+        target = os.path.join(target_dir, key)
 
-        # Set data for next last sync
-        tools.save_last_run_data(
-            last_run_data_local=last_run_data_local,
-            last_run_data_remote=last_run_data_remote)
+        if item["type"] != "d":
+            # Skip if the watcher has detected a file which was just copied
+            last_target = (last_local if pull else last_remote).get(key, {})
+            if last_target.get("version") == item["version"] and os.path.exists(target):
+                return
 
-        if item["type"] != "d" and item["key"] == "Package Control.sublime-settings":
-            # Handle Package Control
-            self.pull_package_control(
-                last_run_data, previous_installed_packages, installed_packages)
+        if key == PACKAGE_LIST:
+            self.sync_package_list(item, pull, last_run_data)
+            return
 
-    def pull_package_control(self, last_run_data, previous_installed_packages, installed_packages):
-        # Save items to remove
-        to_install = [
-            item for item in installed_packages if item not in previous_installed_packages]
-        to_remove = [
-            item for item in previous_installed_packages if item not in installed_packages]
+        if item["type"] == "d":
+            if os.path.isfile(target):
+                if pull:
+                    copy_path = tools.keep_copy(target, key, "deleted")
+                    tools.log("PackageSync: Deleting %s, a copy is kept at %s" % (
+                        target, copy_path), force=True)
+                os.remove(target)
 
-        tools.log("PackageSync: install: %s", to_install)
-        tools.log("PackageSync: remove: %s", to_remove)
+            last_local.pop(key, None)
+            last_remote.pop(key, None)
 
-        # Check for old remove_packages
-        packages_to_remove = last_run_data.get("packages_to_remove", [])
-        packages_to_remove += [item for item in to_remove if item !=
-                               "Package Control" and item not in packages_to_remove]
+            # Remove the directory if it is empty, just a cosmetic issue
+            folder = os.path.dirname(target)
+            if os.path.dirname(key) and os.path.isdir(folder) and not os.listdir(folder):
+                os.rmdir(folder)
 
-        tools.log("PackageSync: packages_to_remove %s", packages_to_remove)
-
-        if packages_to_remove:
-            removed_packages = tools.remove_packages(packages_to_remove)
         else:
-            removed_packages = []
-
-        # Check if new packages are available and run package cleanup to
-        # install missing packages
-        if to_install:
-            sublime.set_timeout(tools.install_new_packages(), 1000)
-
-        tools.save_last_run_data(
-            packages_to_remove=[item for item in packages_to_remove if item not in removed_packages])
-
-    def push_all(self):
-        tools.log("PackageSync: push_all started with override = %s" %
-              self.override)
-
-        local_dir = os.path.join(sublime.packages_path(), "User")
-        remote_dir = self.psync_settings.get("online_sync_folder")
-
-        local_data = self.find_files(local_dir)
-        remote_data = self.find_files(remote_dir)
-
-        # Get data of last sync
-        last_run_data = tools.load_last_run_data()
-        last_run_data_local = last_run_data.get("last_run_data_local", {})
-        last_run_data_remote = last_run_data.get("last_run_data_remote", {})
-
-        deleted_local_data = [
-            key for key in last_run_data_local if key not in local_data]
-        deleted_remote_data = [
-            key for key in last_run_data_remote if key not in remote_data]
-
-        # tools.log("PackageSync: local_data: %s" % local_data)
-        # tools.log("PackageSync: remote_data: %s" % remote_data)
-        # tools.log("PackageSync: deleted_local_data: %s" % deleted_local_data)
-        # tools.log("PackageSync: deleted_remote_data: %s" % deleted_remote_data)
-
-        # Files which still exist have not been deleted, but are ignored by now
-        diff = [{"type": "d", "key": key}
-                for key in deleted_local_data if not os.path.exists(os.path.join(local_dir, key))]
-        for key, value in local_data.items():
-            if key in deleted_remote_data:
-                pass
-            elif key not in remote_data:
-                diff += [dict({"type": "c", "key": key}, **value)]
-            elif int(value["version"]) > int(remote_data[key]["version"]) or self.override:
-                diff += [dict({"type": "m", "key": key}, **value)]
-
-        for item in diff:
-            self.push(item)
-
-        # Set data for next last sync
-        tools.save_last_run_data(
-            last_run_data_local=self.find_files(local_dir),
-            last_run_data_remote=self.find_files(remote_dir))
-
-    def push(self, item):
-        tools.log("PackageSync: push started for %s" % item)
-
-        local_dir = os.path.join(sublime.packages_path(), "User")
-        remote_dir = self.psync_settings.get("online_sync_folder")
-
-        # Get data of last sync
-        last_run_data = tools.load_last_run_data()
-        last_run_data_local = last_run_data.get("last_run_data_local", {})
-        last_run_data_remote = last_run_data.get("last_run_data_remote", {})
-
-        # Skip if file was just copied
-        try:
-            if item["type"] == "c" or item["type"] == "m":
-                if last_run_data_remote[item["key"]]["version"] == item["version"]:
-                    tools.log("PackageSync: Already pushed")
-                    return
-        except:
-            pass
-
-        # Make target file path and dir
-        target = os.path.join(remote_dir, item["key"])
-        target_dir = os.path.dirname(target)
-
-        if item["type"] == "c":
-
-            if not os.path.isdir(target_dir):
-                os.makedirs(target_dir)
-
-            shutil.copy2(item["path"], target)
-            tools.log("PackageSync: Created %s" % target)
-            #
-            last_run_data_local[item["key"]] = {
-                "path": item["path"], "dir": item["dir"], "version": item["version"]}
-            last_run_data_remote[item["key"]] = {
-                "path": target, "dir": item["dir"], "version": item["version"]}
-
-        elif item["type"] == "d":
-            if os.path.isfile(target):
-                os.remove(target)
-                tools.log("PackageSync: Deleted %s" % target)
-
-            try:
-                del last_run_data_local[item["key"]]
-                del last_run_data_remote[item["key"]]
-            except:
-                pass
-
-            # Check if dir is empty and remove it if
-            if os.path.isdir(target_dir) and not os.listdir(target_dir):
-                os.rmdir(target_dir)
-
-        elif item["type"] == "m":
-            if not os.path.isdir(target_dir):
-                os.mkdir(target_dir)
-            shutil.copy2(item["path"], target)
+            if not os.path.isdir(os.path.dirname(target)):
+                os.makedirs(os.path.dirname(target))
+            if pull and self.override and os.path.isfile(target):
+                tools.keep_copy(target, key, "replaced")
+            tools.replace_file(item["path"], target)
             tools.log("PackageSync: Updated %s" % target)
-            #
-            last_run_data_local[item["key"]] = {
-                "path": item["path"], "dir": item["dir"], "version": item["version"]}
-            last_run_data_remote[item["key"]] = {
-                "path": target, "dir": item["dir"], "version": item["version"]}
 
-        # Set data for next last sync
+            self.remember(key, item["version"], last_local, last_remote)
+
         tools.save_last_run_data(
-            last_run_data_local=last_run_data_local,
-            last_run_data_remote=last_run_data_remote)
+            last_run_data_local=last_local, last_run_data_remote=last_remote)
+
+    def remember(self, key, version, last_local, last_remote):
+        for folder, last_data in ((self.local_dir, last_local), (self.remote_dir, last_remote)):
+            last_data[key] = {
+                "path": os.path.join(folder, key), "dir": os.path.dirname(key), "version": version}
+
+    def sync_package_list(self, item, pull, last_run_data):
+        """
+        Merge the package lists of both sides, instead of copying the newer one.
+
+        Otherwise, packages which have just been installed on one machine would
+        get uninstalled by a change made on another one.
+        """
+        last_local = last_run_data.get("last_run_data_local", {})
+        last_remote = last_run_data.get("last_run_data_remote", {})
+
+        if item["type"] == "d":
+            # Never deleted on the other side, as Package Control would uninstall
+            # all packages. The next complete sync brings the file back.
+            last_local.pop(PACKAGE_LIST, None)
+            last_remote.pop(PACKAGE_LIST, None)
+            tools.save_last_run_data(
+                last_run_data_local=last_local, last_run_data_remote=last_remote)
+            return
+
+        local_path = os.path.join(self.local_dir, PACKAGE_LIST)
+        remote_path = os.path.join(self.remote_dir, PACKAGE_LIST)
+        source_path, target_path = local_path, remote_path
+        if pull:
+            source_path, target_path = target_path, source_path
+
+        # Fails for an unusable file, which must not be copied
+        source_packages = tools.get_installed_packages_list(source_path)
+        try:
+            target_packages = tools.get_installed_packages_list(target_path)
+        except Exception:
+            target_packages = None
+
+        if target_packages is None:
+            packages = source_packages
+        else:
+            local, remote = source_packages, target_packages
+            if pull:
+                local, remote = remote, local
+            packages = merge_package_lists(
+                local, remote, last_run_data.get("installed_packages"))
+
+        if pull and self.override and os.path.isfile(local_path):
+            tools.keep_copy(local_path, PACKAGE_LIST, "replaced")
+
+        if set(packages) == set(source_packages):
+            tools.replace_file(source_path, target_path)
+        else:
+            settings = tools.read_settings_file(source_path)
+            settings["installed_packages"] = packages
+            temp_path = os.path.join(
+                tempfile.gettempdir(), "psync_%s.json" % time.time())
+            try:
+                with open(temp_path, "w", encoding="utf8") as f:
+                    json.dump(settings, f, indent=4, sort_keys=True)
+                tools.replace_file(temp_path, local_path)
+                tools.replace_file(temp_path, remote_path)
+            finally:
+                tools.remove_path(temp_path)
+
+        self.remember(PACKAGE_LIST, os.path.getmtime(local_path),
+                      last_local, last_remote)
+        tools.save_last_run_data(
+            last_run_data_local=last_local, last_run_data_remote=last_remote,
+            installed_packages=packages)
+
+        previous_packages = (target_packages if pull else source_packages) or []
+        if set(previous_packages) != set(packages):
+            sublime.set_timeout(
+                lambda: tools.apply_synced_packages(previous_packages, packages), 0)

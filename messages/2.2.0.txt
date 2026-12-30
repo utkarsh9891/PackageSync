@@ -1,0 +1,32 @@
+=============
+Release 2.2.0
+=============
+
+Please note these changes to how packages are synced online:
+
+- Packages which you remove on one machine are now uninstalled on your other
+  synced machines as well. New packages are installed there without a restart.
+  To keep them, set "remove_orphaned" to false in Package Control's settings.
+- When a machine joins a sync folder, the packages of both are combined, so that
+  nothing is uninstalled. Settings which are replaced on that machine are kept in
+  "PackageSync Backup/replaced", next to your Packages folder.
+- Packages which were changed on two machines at the same time are merged.
+
+New:
+
+- Choose from the cloud folders on your machine when defining the sync folder.
+- The last 3 previous backups are kept next to a new one. Change this with the
+  setting "previous_backups_to_keep".
+- Paths in the settings may contain ~ and environment variables.
+- PackageSync now tells you whether a backup, restore or sync has worked.
+
+Fixes for online sync:
+
+- Files deleted while Sublime Text is closed no longer come back.
+- Changes are synced right after defining the sync folder, without a restart.
+- A single file which can not be synced no longer stops all others.
+
+If a backup or restore fails right after updating to 2.1.2, please restart Sublime
+Text once. From this version on, updates no longer need a restart.
+
+Contributions are welcome: https://github.com/utkarsh9891/PackageSync

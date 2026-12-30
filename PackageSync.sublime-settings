@@ -9,6 +9,8 @@
 	// having issues and want to see all of PackageSync's activity.
 	"debug": false,
 
+	// All paths may contain ~ for the user's home folder & environment variables, e.g. "$HOME/Backups"
+
 	// The file path to use for backing up or restoring only the package list
 	"list_backup_path": "",
 	
@@ -17,6 +19,10 @@
 	
 	// The folder path to use for backing up or restoring package list & user settings.
 	"folder_backup_path": "",
+
+	// The number of previous backups to keep, when a backup already exists at the same path.
+	// They are renamed to "... (previous 1)", "... (previous 2)" & so on. Set to 0 to replace the backup instead.
+	"previous_backups_to_keep": 3,
 
 	// List of files to ignore when syncing
 	"ignore_files": [
@@ -63,7 +69,7 @@
 	"online_sync_enabled": false,
 
 	// Folder to use for syncing the backup with online syncing services
-	// This should be the path to a folder inside the Google Drive, Dropbox or SkyDrive sync folder
+	// This should be the path to a folder inside the Google Drive, Dropbox or OneDrive sync folder
 	// Any other online syncing application can be used as well
 	"online_sync_folder": "",
 
