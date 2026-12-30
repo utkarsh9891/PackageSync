@@ -1,1 +1,19 @@
-theme: jekyll-theme-slate
+# The website https://utkarsh9891.github.io/PackageSync is built from README.md
+title: PackageSync
+description: Sync Sublime Text packages & settings across devices, or back them up and restore them anywhere.
+url: https://utkarsh9891.github.io
+baseurl: /PackageSync
+
+# Not meant for the website
+exclude:
+  - AGENTS.md
+  - CONTRIBUTING.md
+  - LICENSE.md
+  - Main.sublime-menu
+  - PackageSync.py
+  - PackageSync.sublime-commands
+  - PackageSync.sublime-settings
+  - messages
+  - messages.json
+  - package_sync_helpers
+  - tests
