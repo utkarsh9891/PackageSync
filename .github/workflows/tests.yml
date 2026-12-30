@@ -4,9 +4,10 @@ on:
   push:
     branches: [master]
   pull_request:
-    # Not needed for pull requests which only change the documentation or website
+    # Not needed for pull requests which only change texts or the website
     paths-ignore:
       - "**.md"
+      - "messages/*.txt"
       - "_config.yml"
       - "_layouts/**"
   workflow_dispatch:
