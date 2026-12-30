@@ -156,8 +156,10 @@ def start():
         time.sleep(0.4)
     if seen < 8:
         raise RuntimeError("PackageSync has not been loaded")
-    # Confirm all dialogs
-    run("sublime.ok_cancel_dialog = lambda *args, **kwargs: True")
+    # Confirm all dialogs, instead of waiting for a click
+    run("sublime.ok_cancel_dialog = lambda *args, **kwargs: True\n"
+        "sublime.test_dialogs = []\n"
+        "sublime.error_message = sublime.test_dialogs.append")
     return process
 
 
@@ -176,6 +178,11 @@ def test_backups():
     check("list backup replaces the old one", "Mine" in read(LIST), read(LIST))
     check("backups leave no temporary files", not [n for n in os.listdir(BACKUP) if "psync" in n], os.listdir(BACKUP))
 
+    check("previous backups are kept",
+          os.path.exists(os.path.join(BACKUP, "folder (previous 1)", "stale.txt"))
+          and read(os.path.join(BACKUP, "b (previous 1).zip")) == "old"
+          and read(os.path.join(BACKUP, "l (previous 1).txt")) == "old", os.listdir(BACKUP))
+
     os.remove(user("Extra"))
     window("psync_local_restore_zip")
     check("restoring its own zip works", wait(lambda: os.path.exists(user("Extra")), 10), console()[-600:])
@@ -191,6 +198,8 @@ def test_damaged_backup():
     time.sleep(2)
     check("damaged backup changes nothing", "from backup" not in read(user("Extra"))
           and "Mine" in installed_packages(), os.listdir(USER))
+    dialogs = run("result = sublime.test_dialogs")
+    check("damaged backup is reported", len(dialogs) == 1 and "Error while restoring" in dialogs[0], dialogs)
 
 
 def test_restore(kind, preserve, package):
@@ -269,9 +278,67 @@ def test_online_sync():
     check("a copy of the deleted file is kept", os.path.exists(kept))
 
 
+def sync_settings():
+    return sorted(n for n in os.listdir(USER) if n.endswith(".sublime-settings"))
+
+
+def test_define_sync_folder():
+    global REMOTE
+    configure(online_sync_enabled=False)
+    REMOTE = os.path.join(WORK, "cloud", "PackageSync")
+    run("m = sys.modules['PackageSync.PackageSync']\n"
+        "m.PsyncOnlineSyncFolderCommand(sublime.active_window()).on_done(%r)"
+        % os.path.join("$PSYNC_TEST_DIR", "..", "cloud", "PackageSync"))
+    package_list = os.path.join(REMOTE, "Package Control.sublime-settings")
+    check("new sync folder is created and filled", wait(lambda: os.path.exists(package_list), 20), console()[-900:])
+    time.sleep(3)
+    write(user("AddedLater"), "{}")
+    check("changes are synced without a restart", wait(
+        lambda: os.path.exists(os.path.join(REMOTE, "AddedLater.sublime-settings")), 15), console()[-900:])
+
+
+def test_sync_packages():
+    path = os.path.join(REMOTE, "Package Control.sublime-settings")
+    time.sleep(3)
+    settings = json.loads(run("result = sublime.encode_value(sublime.decode_value(open(%r, encoding='utf8').read()))" % path))
+    settings["installed_packages"] = [n for n in settings["installed_packages"] if n != "Jinja2"] + ["Pretty JSON"]
+    write(path, json.dumps(settings))
+    installed, removed = [os.path.join(INSTALLED, n + ".sublime-package") for n in ("Pretty JSON", "Jinja2")]
+    check("package added elsewhere gets installed", wait(lambda: os.path.exists(installed), 60), console()[-900:])
+    if removable:
+        check("package removed elsewhere gets uninstalled", wait(lambda: not os.path.exists(removed), 20), console()[-900:])
+    time.sleep(4)
+    packages = installed_packages()
+    check("synced package list is used", "Pretty JSON" in packages and "Jinja2" not in packages, packages)
+    check("own packages are never touched", {"Package Control", "PackageSync"} <= set(packages)
+          and os.path.exists(os.path.join(INSTALLED, "PackageSync.sublime-package")), packages)
+
+
+def test_deleted_while_closed(process):
+    time.sleep(3)
+    remote = os.path.join(REMOTE, "AddedLater.sublime-settings")
+    check("file is synced before closing", os.path.exists(remote))
+    process.terminate()
+    process.wait(20)
+    time.sleep(2)
+    os.remove(user("AddedLater"))
+    process = start()
+    check("file deleted while closed is deleted elsewhere", wait(lambda: not os.path.exists(remote), 20), console()[-900:])
+    time.sleep(4)
+    check("file deleted while closed does not come back", not os.path.exists(user("AddedLater")), sync_settings())
+    return process
+
+
 def main():
+    global removable
     set_up()
     process = start()
+    # Package Control 3 has no command to remove packages. In another plugin host,
+    # it removes them when Sublime Text is started the next time.
+    with zipfile.ZipFile(sys.argv[2]) as z:
+        version = json.loads(z.read("package-metadata.json").decode())["version"]
+    removable = not version.startswith("3") or run(
+        'result = "Package Control.package_control.package_cleanup" in sys.modules')
     print("Sublime Text %s, Python %s" % tuple(run("result = (sublime.version(), sys.version.split()[0])")), flush=True)
     try:
         test_backups()
@@ -281,6 +348,9 @@ def main():
         test_locked_file()
         test_restore("folder", False, "Jinja2")
         test_online_sync()
+        test_define_sync_folder()
+        test_sync_packages()
+        process = test_deleted_while_closed(process)
     finally:
         process.terminate()
     if failures:

@@ -37,6 +37,9 @@ jobs:
             package_control: 4
             url: https://download.sublimetext.com/Sublime%20Text%20Build%203211%20x64.zip
           - build: 4200
+            package_control: 3
+            url: https://download.sublimetext.com/sublime_text_build_4200_x64.zip
+          - build: 4200
             package_control: 4
             url: https://download.sublimetext.com/sublime_text_build_4200_x64.zip
           - build: 4215

@@ -135,7 +135,7 @@ def backup_with_prompt_on_done(path):
                 tools.packagesync_cancelled()
         else:
             confirm_override = sublime.yes_no_cancel_dialog(
-                "Backup already exists @ %s \nReplace it?" % path, "Continue")
+                "Backup already exists @ %s \n%s" % (path, tools.new_backup_question()), "Continue")
 
             if confirm_override == sublime.DIALOG_YES:
                 prompt_parameters["operation_to_perform"](path)

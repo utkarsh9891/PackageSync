@@ -2,18 +2,18 @@ import sublime
 import sublime_plugin
 import os
 import tempfile
-import fnmatch
 import time
 import shutil
 import zipfile
 import json
-import sys
 
 try:
+    from .package_sync_helpers import cloud
     from .package_sync_helpers import tools
     from .package_sync_helpers import online
     from .package_sync_helpers import offline
 except ValueError:
+    from package_sync_helpers import cloud
     from package_sync_helpers import tools
     from package_sync_helpers import online
     from package_sync_helpers import offline
@@ -37,8 +37,7 @@ class PsyncLocalBackupListCommand(sublime_plugin.WindowCommand):
                 if list_backup_path == "":
                     backup_path = tools.default_list_backup_path
                 elif os.path.exists(list_backup_path):
-                    if sublime.ok_cancel_dialog(
-                            "Backup already exists @ %s \nReplace it?" % list_backup_path) == True:
+                    if tools.confirm_new_backup(list_backup_path):
                         backup_path = list_backup_path
                     else:
                         backup_path = None
@@ -49,8 +48,7 @@ class PsyncLocalBackupListCommand(sublime_plugin.WindowCommand):
                         "Invalid path provided in user-settings. Please correct & then retry.")
                     backup_path = None
             except Exception as e:
-                tools.log("PackageSync: Error while fetching backup path.", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while fetching backup path.", e)
 
             self.backup_pkg_list(backup_path)
         else:
@@ -82,16 +80,15 @@ class PsyncLocalBackupListCommand(sublime_plugin.WindowCommand):
                     with open(temp_list_file_path, "w") as _backupFile:
                         json.dump(
                             {"installed_packages": installed_packages}, _backupFile, indent=4)
-                    tools.replace_file(temp_list_file_path, backup_path)
+                    tools.replace_file(
+                        temp_list_file_path, backup_path, tools.get_psync_settings()["previous_backups_to_keep"])
                 finally:
                     tools.remove_path(temp_list_file_path)
 
-                tools.log("PackageSync: Backup of installed packages list created at %s" %
-                      backup_path)
+                tools.notify("Backup of installed packages list created at %s" %
+                             backup_path)
             except Exception as e:
-                tools.log(
-                    "PackageSync: Error while backing up installed packages list", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while backing up installed packages list", e)
         else:
             tools.packagesync_cancelled()
 
@@ -118,8 +115,7 @@ class PsyncLocalRestoreListCommand(sublime_plugin.WindowCommand):
                         "Invalid path provided in user-settings. Please correct & then retry.")
                     backup_path = None
             except Exception as e:
-                tools.log("PackageSync: Error while fetching backup path.", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while fetching backup path.", e)
 
             self.restore_pkg_list(backup_path)
         else:
@@ -144,11 +140,10 @@ class PsyncLocalRestoreListCommand(sublime_plugin.WindowCommand):
                     tools.get_psync_settings()["preserve_packages"] != False)
 
                 tools.install_new_packages()
+                tools.notify("Backup restored. Missing packages are being installed.")
 
             except Exception as e:
-                tools.log(
-                    "PackageSync: Error while restoring packages from package list", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while restoring packages from package list", e)
         else:
             tools.packagesync_cancelled()
 
@@ -169,8 +164,7 @@ class PsyncLocalBackupFolderCommand(sublime_plugin.WindowCommand):
                 if folder_backup_path == "":
                     backup_path = tools.default_folder_backup_path
                 elif os.path.exists(folder_backup_path) and len(os.listdir(folder_backup_path)) > 0:
-                    if sublime.ok_cancel_dialog(
-                            "Backup already exists @ %s \nReplace it?" % folder_backup_path) == True:
+                    if tools.confirm_new_backup(folder_backup_path):
                         backup_path = folder_backup_path
                     else:
                         backup_path = None
@@ -181,8 +175,7 @@ class PsyncLocalBackupFolderCommand(sublime_plugin.WindowCommand):
                         "Invalid path provided in user-settings. Please correct & then retry.")
                     backup_path = None
             except Exception as e:
-                tools.log("PackageSync: Error while fetching backup path.", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while fetching backup path.", e)
 
             self.backup_folder(backup_path)
         else:
@@ -202,13 +195,13 @@ class PsyncLocalBackupFolderCommand(sublime_plugin.WindowCommand):
             try:
                 offline.create_temp_backup()
 
-                tools.replace_folder(tools.temp_backup_folder, backup_path)
+                tools.replace_folder(
+                    tools.temp_backup_folder, backup_path, tools.get_psync_settings()["previous_backups_to_keep"])
 
-                tools.log("PackageSync: Backup of packages & settings created at %s" %
-                      backup_path)
+                tools.notify("Backup of packages & settings created at %s" %
+                             backup_path)
             except Exception as e:
-                tools.log("PackageSync: Error while backing up packages to folder", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while backing up packages to folder", e)
         else:
             tools.packagesync_cancelled()
 
@@ -235,8 +228,7 @@ class PsyncLocalRestoreFolderCommand(sublime_plugin.WindowCommand):
                         "Invalid path provided in user-settings. Please correct & then retry.")
                     backup_path = None
             except Exception as e:
-                tools.log("PackageSync: Error while fetching backup path.", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while fetching backup path.", e)
 
             self.restore_folder(backup_path)
         else:
@@ -286,11 +278,10 @@ class PsyncLocalRestoreFolderCommand(sublime_plugin.WindowCommand):
                               packagesync_settings_backup, force=True)
 
                 tools.install_new_packages()
+                tools.notify("Backup restored. Missing packages are being installed.")
 
             except Exception as e:
-                tools.log(
-                    "PackageSync: Error while restoring packages from folder", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while restoring packages from folder", e)
         else:
             tools.packagesync_cancelled()
 
@@ -311,8 +302,7 @@ class PsyncLocalBackupZipCommand(sublime_plugin.WindowCommand):
                 if zip_backup_path == "":
                     backup_path = tools.default_zip_backup_path
                 elif os.path.exists(zip_backup_path):
-                    if sublime.ok_cancel_dialog(
-                            "Backup already exists @ %s \nReplace it?" % zip_backup_path) == True:
+                    if tools.confirm_new_backup(zip_backup_path):
                         backup_path = zip_backup_path
                     else:
                         backup_path = None
@@ -323,8 +313,7 @@ class PsyncLocalBackupZipCommand(sublime_plugin.WindowCommand):
                         "Invalid path provided in user-settings. Please correct & then retry.")
                     backup_path = None
             except Exception as e:
-                tools.log("PackageSync: Error while fetching backup path.", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while fetching backup path.", e)
 
             self.backup_zip(backup_path)
         else:
@@ -365,16 +354,15 @@ class PsyncLocalBackupZipCommand(sublime_plugin.WindowCommand):
                 if not os.path.exists(os.path.dirname(backup_path)):
                     os.makedirs(os.path.dirname(backup_path))
                 try:
-                    tools.replace_file(temp_zip_file_path, backup_path)
+                    tools.replace_file(
+                        temp_zip_file_path, backup_path, tools.get_psync_settings()["previous_backups_to_keep"])
                 finally:
                     tools.remove_path(temp_zip_file_path)
 
-                tools.log("PackageSync: Zip backup of packages & settings created at %s" %
-                      backup_path)
+                tools.notify("Zip backup of packages & settings created at %s" %
+                             backup_path)
             except Exception as e:
-                tools.log(
-                    "PackageSync: Error while backing up packages to zip file", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while backing up packages to zip file", e)
         else:
             tools.packagesync_cancelled()
 
@@ -401,8 +389,7 @@ class PsyncLocalRestoreZipCommand(sublime_plugin.WindowCommand):
                         "Invalid path provided in user-settings. Please correct & then retry.")
                     backup_path = None
             except Exception as e:
-                tools.log("PackageSync: Error while fetching backup path.", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while fetching backup path.", e)
 
             self.restore_zip(backup_path)
         else:
@@ -459,11 +446,10 @@ class PsyncLocalRestoreZipCommand(sublime_plugin.WindowCommand):
                               packagesync_settings_backup, force=True)
 
                 tools.install_new_packages()
+                tools.notify("Backup restored. Missing packages are being installed.")
 
             except Exception as e:
-                tools.log(
-                    "PackageSync: Error while restoring packages from zip file", force=True)
-                tools.log("PackageSync: Error message: %s" % str(e), force=True)
+                tools.notify_error("Error while restoring packages from zip file", e)
         else:
             tools.packagesync_cancelled()
 
@@ -512,10 +498,10 @@ class PsyncOnlineSyncCommand(sublime_plugin.ApplicationCommand):
         settings = sublime.load_settings("PackageSync.sublime-settings")
 
         # Check for valid online_sync_folder
-        if not os.path.isdir(settings.get("online_sync_folder")):
+        online_sync_folder = tools.get_psync_settings()["online_sync_folder"]
+        if not os.path.isdir(online_sync_folder):
             sublime.error_message(
-                "Invalid path provided for online_sync_folder in PackageSync settings. Online syncing has been turned off. Please correct and retry.\n %s" % settings.get(
-                    "online_sync_folder"))
+                "Invalid path provided for online_sync_folder in PackageSync settings. Online syncing has been turned off. Please correct and retry.\n %s" % online_sync_folder)
             settings.set("online_sync_enabled", False)
             sublime.save_settings("PackageSync.sublime-settings")
             return
@@ -562,70 +548,102 @@ class PsyncOnlineSyncFolderCommand(sublime_plugin.WindowCommand):
         return not sync_queue.has("sync_online")
 
     def run(self):
-        # Load settings to provide an initial value for the input panel
+        # Not expanded, for the user to see what is in the settings
+        sync_folder = sublime.load_settings(
+            "PackageSync.sublime-settings").get("online_sync_folder")
+
+        # Suggest a folder of its own, as PackageSync syncs everything inside
+        choices = [[name, os.path.join(path, "PackageSync")]
+                   for name, path in cloud.find_cloud_folders()]
+        if sync_folder:
+            choices.insert(0, ["Current folder", sync_folder])
+        choices.append(["Other folder", os.path.join("~", "PackageSync")])
+
+        if len(choices) == 1:
+            self.prompt(choices[0][1])
+            return
+
+        def on_select(index):
+            if index == -1:
+                tools.packagesync_cancelled()
+            else:
+                # The quick panel has to be closed first
+                sublime.set_timeout(lambda: self.prompt(choices[index][1]), 10)
+
+        self.window.show_quick_panel(choices, on_select)
+
+    def prompt(self, path):
+        self.window.show_input_panel(
+            "Online Sync Folder", path, self.on_done, None, tools.packagesync_cancelled)
+
+    def on_done(self, entered_path):
+        try:
+            self.set_sync_folder(entered_path.strip())
+        except Exception as e:
+            tools.notify_error("Error while setting the online sync folder", e)
+
+    def set_sync_folder(self, entered_path):
+        path = tools.expand_path(entered_path)
+        if not os.path.isabs(path):
+            sublime.error_message("Invalid Path \n %s" % path)
+            self.prompt(entered_path)
+            return
+
+        user_folder = os.path.realpath(tools.user_settings_folder)
+        if (os.path.realpath(path) + os.sep).startswith(user_folder + os.sep):
+            sublime.error_message(
+                "The online sync folder can not be inside of Sublime Text's own User folder.")
+            self.prompt(entered_path)
+            return
+
+        names = os.listdir(path) if os.path.isdir(path) else []
+        names = [name for name in names if not name.startswith(".")]
+        override = any(name.endswith(".sublime-settings") for name in names)
+
+        if override:
+            if not sublime.ok_cancel_dialog(
+                    "There are synced settings @ %s \n\nUse them on this machine? They replace your settings here, "
+                    "while the packages of both are combined. "
+                    "Your current settings are kept in the folder \"PackageSync Backup\"." % path, "Use them"):
+                self.prompt(entered_path)
+                return
+
+        elif names:
+            # All files inside would be synced, e.g. everything in the Dropbox
+            subfolder = os.path.join(entered_path, "PackageSync")
+            sublime.error_message(
+                "This folder contains other files, but PackageSync needs a folder of its own.")
+            self.prompt(subfolder)
+            return
+
+        elif not os.path.isdir(path):
+            os.makedirs(path)
+
         settings = sublime.load_settings("PackageSync.sublime-settings")
         settings.clear_on_change("package_sync")
-        sublime.save_settings("PackageSync.sublime-settings")
-
-        sync_folder = settings.get("online_sync_folder")
-
-        # Suggest user dir if nothing set or folder do not exists
-        if not sync_folder:
-            sync_folder = os.path.expanduser("~")
-
-        def get_sync_folder_on_done(path):
-            if not os.path.isdir(path):
-                os.makedirs(path)
-
-            if os.path.isdir(path):
-                if os.listdir(path):
-                    if sublime.ok_cancel_dialog("Backup already exists @ %s \nReplace it?" % path, "Continue"):
-                        override = True
-                    else:
-                        self.window.show_input_panel(
-                            "Online Sync Folder", path, get_sync_folder_on_done, None, tools.packagesync_cancelled)
-                        return
-                else:
-                    override = False
-
-                # Adjust settings
-                settings.set("online_sync_enabled", True)
-                settings.set("online_sync_folder", path)
-
-                # Reset last-run file for Package Control
-                last_run_file = os.path.join(
-                    sublime.packages_path(), "User", "Package Control.last-run")
+        try:
+            # Reset last-run file for Package Control & PackageSync
+            for name in ("Package Control.last-run", "PackageSync.last-run"):
+                last_run_file = os.path.join(tools.user_settings_folder, name)
                 if os.path.isfile(last_run_file):
                     os.remove(last_run_file)
 
-                # Reset last-run file for PackageSync
-                last_run_file = os.path.join(
-                    sublime.packages_path(), "User", "PackageSync.last-run")
-                if os.path.isfile(last_run_file):
-                    os.remove(last_run_file)
+            # Adjust settings
+            settings.set("online_sync_enabled", True)
+            settings.set("online_sync_folder", entered_path)
+            sublime.save_settings("PackageSync.sublime-settings")
+            tools.notify("The online sync folder has been set to %s" % path)
 
-                sublime.save_settings("PackageSync.sublime-settings")
-                sublime.status_message(
-                    "online_sync_folder has been set to \n %s" % path)
+            tools.start_watcher(tools.get_psync_settings())
 
-                # Restart watcher
-                tools.pause_watcher(local=False)
-                tools.stop_watcher(local=False)
-                tools.start_watcher(tools.get_psync_settings(), local=False)
+            # Run pkg_sync
+            sublime.set_timeout(lambda: sublime.run_command(
+                "psync_online_sync", {"mode": ["pull", "push"], "override": override}), 1000)
 
-                # Run pkg_sync
-                sublime.set_timeout(lambda: sublime.run_command(
-                    "psync_online_sync", {"mode": ["pull", "push"], "override": override}), 1000)
-
-            else:
-                sublime.error_message("Invalid Path \n %s" % path)
-
-            # Add an on_change listener
+        finally:
+            # Add the on_change listener again
             sublime.set_timeout(
                 lambda: settings.add_on_change("package_sync", tools.restart_watcher), 500)
-
-        self.window.show_input_panel(
-            "Online Sync Folder", sync_folder, get_sync_folder_on_done, None, tools.packagesync_cancelled)
 
 
 def plugin_loaded():
