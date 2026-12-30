@@ -304,6 +304,46 @@ def save_last_run_data(**kwargs):
         log("PackageSync: Error message %s" % str(e), force=True)
 
 
+def read_settings_file(settings_path):
+    with open(settings_path, "r", encoding="utf-8-sig") as f:
+        # Sublime Text writes trailing commas & allows comments in its settings
+        # files. The json module accepts neither of them.
+        return sublime.decode_value(f.read())
+
+
+def read_user_preferences():
+    """
+    Read the preferences from disk. Returns None if they can not be read.
+    """
+    path = os.path.join(user_settings_folder, "Preferences.sublime-settings")
+    try:
+        preferences = read_settings_file(path) if os.path.exists(path) else {}
+    except Exception:
+        return None
+    return preferences if isinstance(preferences, dict) else None
+
+
+def apply_restored_preferences(previous_preferences):
+    """
+    Bring the preferences in memory in line with the restored file.
+
+    Sublime Text 3 may not notice that the file has changed. Package Control
+    saves the preferences whenever it installs a package, and would overwrite the
+    restored ones with those which are still in memory.
+    """
+    preferences = read_user_preferences()
+    if preferences is None or previous_preferences is None:
+        return
+
+    settings = sublime.load_settings("Preferences.sublime-settings")
+    for key in previous_preferences:
+        if key not in preferences:
+            settings.erase(key)
+    for key, value in preferences.items():
+        if settings.get(key) != value:
+            settings.set(key, value)
+
+
 def get_installed_packages_list(settings_path):
     """
     Read the installed packages list from a backup or settings file.
@@ -311,10 +351,7 @@ def get_installed_packages_list(settings_path):
     Raises an error if there is no valid list. An empty list must not be returned
     instead, as Package Control would then uninstall all packages.
     """
-    with open(settings_path, "r", encoding="utf-8-sig") as f:
-        # Sublime Text writes trailing commas & allows comments in its settings
-        # files. The json module accepts neither of them.
-        package_control_settings = sublime.decode_value(f.read())
+    package_control_settings = read_settings_file(settings_path)
 
     installed_packages = None
     if isinstance(package_control_settings, dict):

@@ -71,6 +71,8 @@ def restore_from_temp():
         new_installed_packages = tools.get_installed_packages_list(
             package_control_file)
 
+    previous_preferences = tools.read_user_preferences()
+
     restored_paths = set()
     for src_root, dirs, files in os.walk(tools.temp_restore_folder):
         dst_root = src_root.replace(
@@ -111,6 +113,8 @@ def restore_from_temp():
                 except Exception as e:
                     tools.log("PackageSync: Unable to delete %s: %s" %
                               (path, str(e)), force=True)
+
+    tools.apply_restored_preferences(previous_preferences)
 
     if new_installed_packages is not None:
         tools.restore_installed_packages_list(

@@ -31,6 +31,8 @@ ST_FORMAT = """{
 
 
 class FakeSettings(object):
+    """Like Sublime Text 3, does not notice files which change on disk."""
+
     def __init__(self, values):
         self.values = values
 
@@ -40,6 +42,9 @@ class FakeSettings(object):
 
     def set(self, key, value):
         self.values[key] = value
+
+    def erase(self, key):
+        self.values.pop(key, None)
 
 
 def fake_decode_value(text):
@@ -172,6 +177,26 @@ class PackageSyncTest(unittest.TestCase):
         self.restore_list(self.write(self.backup, "list.txt", ST_FORMAT))
         self.assertEqual(
             self.package_list(), ["Package Control", "PackageSync", "New"])
+
+    def test_restored_preferences_are_used_right_away(self):
+        for preserve in (True, False):
+            self.settings["PackageSync.sublime-settings"]["preserve_packages"] = preserve
+            self.settings["Preferences.sublime-settings"] = {"font_size": 10, "old": 1}
+            self.write(self.user, "Preferences.sublime-settings", '{"font_size": 10, "old": 1}')
+            self.write(self.backup, "Preferences.sublime-settings", '{"font_size": 14, "new": [1],}')
+            self.restore_folder()
+            self.assertEqual(
+                self.settings["Preferences.sublime-settings"], {"font_size": 14, "new": [1]})
+
+    def test_preferences_missing_in_the_backup(self):
+        preferences = {"font_size": 10}
+        for preserve, expected in ((True, preferences), (False, {})):
+            self.settings["PackageSync.sublime-settings"]["preserve_packages"] = preserve
+            self.settings["Preferences.sublime-settings"] = dict(preferences)
+            self.write(self.user, "Preferences.sublime-settings", '{"font_size": 10}')
+            self.write(self.backup, "Other.sublime-settings")
+            self.restore_folder()
+            self.assertEqual(self.settings["Preferences.sublime-settings"], expected)
 
     # Issue 16
 
